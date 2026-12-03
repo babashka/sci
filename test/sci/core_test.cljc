@@ -249,8 +249,18 @@
                         #"Can't have fixed arity function with more params than variadic function"
                         (eval* "   (fn ([& args]) ([v ]))")))
   (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :clj Exception :cljs js/Error)
+                        #"Can't have fixed arity function with more params than variadic function"
+                        (eval* "(fn ([a b c] 1) ([a & r] 2))")))
+  (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :clj Exception :cljs js/Error)
+                        #"Can't have fixed arity function with more params than variadic function"
+                        (eval* "(fn ([a b] 1) ([a & r] 2))")))
+  (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :clj Exception :cljs js/Error)
                         #"Can't have more than 1 variadic overload"
                         (eval* "   (fn ([& args]) ([v & args]))")))
+  (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :clj Exception :cljs js/Error)
+                        #"Can't have more than 1 variadic overload"
+                        (eval* "(fn ([& a] 1) ([b] 2) ([c & d] 3))")))
+  (is (= [1 2] (eval* "(let [f (fn ([a b] 1) ([a b & r] 2))] [(f 0 1) (f 0 1 2)])")))
   (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :clj Exception :cljs js/Error)
                         #"Can't have 2 overloads with same arity"
                         (eval* "(fn ([a] 1) ([b] 2))")))
