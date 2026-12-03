@@ -845,6 +845,13 @@
         (throws-tail-ex body)))
     (it-works '(fn [] (and (recur))))
     (it-works '(fn [] (and 1 2 3 (recur))))
+    (throws-tail-ex '(fn [x] (inc (recur 1))))
+    (throws-tail-ex '(loop [x 1] (str 1 (recur 2))))
+    (throws-tail-ex '(fn [x] ((recur 1) 1)))
+    (throws-tail-ex '(fn [x] (:a (recur 1))))
+    (throws-tail-ex '(fn [f] (f (recur inc))))
+    (throws-tail-ex '(fn g [x] (g (recur 1))))
+    (it-works '(fn [x] (inc (fn [] (recur)))))
     (is (thrown-with-msg?
          #?(:cljd cljd.core/ExceptionInfo :default Exception) #"Cannot recur across try"
          (sci/eval-string "(defn foo [] (try (recur)))")))
