@@ -1016,15 +1016,11 @@
 (defn return-if
   [ctx expr]
   (let [exprs (rest expr)
-        children (when (seq exprs)
-                   (into [(analyze (without-recur-target ctx) (first exprs))]
-                         (map #(analyze ctx %))
-                         (rest exprs)))
         stack (utils/stack-frame (meta expr) nil true)]
-    (case (count children)
+    (case (count exprs)
       (0 1) (throw-error-with-location "Too few arguments to if" expr)
-      2 (let [condition (nth children 0)
-              then (nth children 1)]
+      2 (let [condition (analyze (without-recur-target ctx) (first exprs))
+              then (analyze ctx (second exprs))]
           (if (const-node? condition)
             (when (const-node-val condition) then)
             (sci.impl.types/->Node
@@ -1032,9 +1028,9 @@
                (t/eval then ctx bindings))
              stack
              [:if condition then nil])))
-      3 (let [condition (nth children 0)
-              then (nth children 1)
-              else (nth children 2)]
+      3 (let [condition (analyze (without-recur-target ctx) (first exprs))
+              then (analyze ctx (second exprs))
+              else (analyze ctx (nth exprs 2))]
           (if (const-node? condition)
             (if (const-node-val condition) then else)
             (sci.impl.types/->Node
