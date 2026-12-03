@@ -38,14 +38,16 @@
 (defn with-recur-target [ctx v]
   (assoc ctx :recur-target v))
 
-(defn without-recur-target
-  ([ctx]
-   (assoc ctx :recur-target false))
-  ([ctx reason]
-   (assoc ctx :recur-target false :no-recur-reason reason)))
-
 (defn recur-target? [ctx]
   (:recur-target ctx))
+
+(defn without-recur-target
+  ([ctx]
+   (if (recur-target? ctx)
+     (assoc ctx :recur-target false)
+     ctx))
+  ([ctx reason]
+   (assoc ctx :recur-target false :no-recur-reason reason)))
 
 #?(:cljd nil :clj (set! *warn-on-reflection* true))
 
@@ -319,13 +321,8 @@
 (defn analyze-children [ctx children]
   (mapv #(analyze ctx %) children))
 
-(defn non-tail-ctx [ctx]
-  (if (recur-target? ctx)
-    (without-recur-target ctx)
-    ctx))
-
 (defn analyze-args [ctx args]
-  (analyze-children (non-tail-ctx ctx) args))
+  (analyze-children (without-recur-target ctx) args))
 
 (defrecord FnBody [params body fixed-arity var-arg-name self-ref-idx iden->invoke-idx])
 
@@ -1019,12 +1016,11 @@
 (defn return-if
   [ctx expr]
   (let [exprs (rest expr)
-        children (analyze-children ctx exprs)
         stack (utils/stack-frame (meta expr) nil true)]
-    (case (count children)
+    (case (count exprs)
       (0 1) (throw-error-with-location "Too few arguments to if" expr)
-      2 (let [condition (nth children 0)
-              then (nth children 1)]
+      2 (let [condition (analyze (without-recur-target ctx) (first exprs))
+              then (analyze ctx (second exprs))]
           (if (const-node? condition)
             (when (const-node-val condition) then)
             (sci.impl.types/->Node
@@ -1032,9 +1028,9 @@
                (t/eval then ctx bindings))
              stack
              [:if condition then nil])))
-      3 (let [condition (nth children 0)
-              then (nth children 1)
-              else (nth children 2)]
+      3 (let [condition (analyze (without-recur-target ctx) (first exprs))
+              then (analyze ctx (second exprs))
+              else (analyze ctx (nth exprs 2))]
           (if (const-node? condition)
             (if (const-node-val condition) then else)
             (sci.impl.types/->Node
@@ -2347,7 +2343,7 @@
                        [:call-direct get [arg0 f* arg1] nil]))
                   (throw-error-with-location (str "Wrong number of args (" ccount ") passed to: " f*) expr)))
               :else
-              (let [f (analyze (non-tail-ctx ctx) f*)
+              (let [f (analyze (without-recur-target ctx) f*)
                     children (analyze-args ctx (rest expr))
                     stack (utils/stack-frame m nil)
                     node (return-call ctx
