@@ -319,6 +319,14 @@
 (defn analyze-children [ctx children]
   (mapv #(analyze ctx %) children))
 
+(defn non-tail-ctx [ctx]
+  (if (recur-target? ctx)
+    (without-recur-target ctx)
+    ctx))
+
+(defn analyze-args [ctx args]
+  (analyze-children (non-tail-ctx ctx) args))
+
 (defrecord FnBody [params body fixed-arity var-arg-name self-ref-idx iden->invoke-idx])
 
 (declare update-parents)
@@ -2122,7 +2130,7 @@
                                                   last-path]))
                                [class method-name] (try (lookup-fn)
                                                         (catch :default _ nil))
-                               children (analyze-children ctx (rest expr))
+                               children (analyze-args ctx (rest expr))
                                children (into-array children)]
                            (if class
                              ;; if class isn't found at analysis time, we
@@ -2173,7 +2181,7 @@
                            (analyze-dot ctx (with-meta (list* '. clazz meth (rest expr))
                                               (assoc m :class-expr class-expr)))))
                       #?@(:clj [(and f-meta (:sci.impl.analyzer/interop f-meta))
-                                (let [[obj & args] (analyze-children ctx (rest expr))
+                                (let [[obj & args] (analyze-args ctx (rest expr))
                                       meth (-> (second f)
                                                str
                                                (subs 1))
@@ -2264,7 +2272,7 @@
                           (let [rest-forms #?(:cljd (desugar-named-args (rest expr))
                                               :default (rest expr))]
                            (if-let [f (:sci.impl/inlined f-meta)]
-                            (let [children (analyze-children ctx rest-forms)
+                            (let [children (analyze-args ctx rest-forms)
                                   stack (utils/stack-frame m f-meta)
                                   node (return-call ctx
                                                     expr
@@ -2278,23 +2286,23 @@
                                 (return-binding-call ctx
                                                      expr
                                                      (:sci.impl/idx (meta f))
-                                                     f (analyze-children ctx rest-forms)
+                                                     f (analyze-args ctx rest-forms)
                                                      (utils/stack-frame m f-meta))
-                                (let [children (analyze-children ctx rest-forms)]
+                                (let [children (analyze-args ctx rest-forms)]
                                   (return-call ctx
                                                expr
                                                f children (utils/stack-frame m f-meta)
                                                nil)))
                               (let [self-ref? (:self-ref? ctx)]
                                 (if (and self-ref? (self-ref? f))
-                                  (let [children (analyze-children ctx rest-forms)]
+                                  (let [children (analyze-args ctx rest-forms)]
                                     (return-call ctx
                                                  expr
                                                  f children (utils/stack-frame m f-meta)
                                                  (fn [_ bindings _]
                                                    (deref
                                                     (eval/resolve-symbol bindings fsym)))))
-                                  (let [children (analyze-children ctx rest-forms)
+                                  (let [children (analyze-args ctx rest-forms)
                                         stack (utils/stack-frame m f-meta)
                                         node (return-call ctx
                                                           expr
@@ -2320,7 +2328,7 @@
               ;; jit compiles it as that call instead of escaping. Without an
               ;; ast one keyword lookup drops the whole enclosing fn out of
               ;; locals mode.
-              (let [children (analyze-children ctx (rest expr))
+              (let [children (analyze-args ctx (rest expr))
                     ccount (count children)]
                 (case ccount
                   1 (let [arg (nth children 0)]
@@ -2339,8 +2347,8 @@
                        [:call-direct get [arg0 f* arg1] nil]))
                   (throw-error-with-location (str "Wrong number of args (" ccount ") passed to: " f*) expr)))
               :else
-              (let [f (analyze ctx f*)
-                    children (analyze-children ctx (rest expr))
+              (let [f (analyze (non-tail-ctx ctx) f*)
+                    children (analyze-args ctx (rest expr))
                     stack (utils/stack-frame m nil)
                     node (return-call ctx
                                       expr
