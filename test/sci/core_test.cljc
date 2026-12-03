@@ -250,7 +250,14 @@
                         (eval* "   (fn ([& args]) ([v ]))")))
   (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :clj Exception :cljs js/Error)
                         #"Can't have more than 1 variadic overload"
-                        (eval* "   (fn ([& args]) ([v & args]))"))))
+                        (eval* "   (fn ([& args]) ([v & args]))")))
+  (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :clj Exception :cljs js/Error)
+                        #"Can't have 2 overloads with same arity"
+                        (eval* "(fn ([a] 1) ([b] 2))")))
+  (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :clj Exception :cljs js/Error)
+                        #"Can't have 2 overloads with same arity"
+                        (eval* "(defn f ([] 0) ([a b] 1) ([c d] 2))")))
+  (is (= [1 2] (eval* "(let [f (fn ([a] 1) ([a & r] 2))] [(f 0) (f 0 1)])"))))
 
 (deftest pre-post-conditions-test
   (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :clj Throwable :cljs js/Error)

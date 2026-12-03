@@ -478,7 +478,7 @@
         ctx (assoc ctx :outer-idens bound-idens)
         closure-bindings (:closure-bindings ctx)
         analyzed-bodies (reduce
-                         (fn [{:keys [:max-fixed :min-varargs] :as acc} body]
+                         (fn [{:keys [max-fixed min-varargs fixed-arities] :as acc} body]
                            (let [orig-body body
                                  arglist (first body)
                                  body (expand-fn-args+body ctx body macro? fn-name fn-id async?)
@@ -491,14 +491,18 @@
                              (when (and (not var-arg-name) min-varargs (> fixed-arity min-varargs))
                                (throw-error-with-location
                                 "Can't have fixed arity function with more params than variadic function" fn-expr))
+                             (when (and (not var-arg-name) (contains? fixed-arities fixed-arity))
+                               (throw-error-with-location "Can't have 2 overloads with same arity" fn-expr))
                              (-> acc
                                  (assoc :min-varargs new-min-varargs
                                         :max-fixed (max fixed-arity
                                                         max-fixed))
+                                 (cond-> (not var-arg-name) (update :fixed-arities conj fixed-arity))
                                  (update :bodies conj (assoc body :orig orig-body))
                                  (update :arglists conj arglist))))
                          {:bodies []
                           :arglists []
+                          :fixed-arities #{}
                           :min-var-args nil
                           :max-fixed -1} bodies)
         cb-idens-by-arity (get-in @closure-bindings parents)
