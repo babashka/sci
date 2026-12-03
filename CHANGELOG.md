@@ -19,6 +19,7 @@ SCI is used in [babashka](https://github.com/babashka/babashka),
 - Fix [#1145](https://github.com/babashka/sci/issues/1145): `recur` in `lazy-seq` takes no args and reruns the body
 - Fix `lazy-seq` in a recurring `loop` or fn reading the locals of a later iteration
 - Speed up map literals with non-constant keys or values (about 6x on the JVM)
+- Throw "Can't have 2 overloads with same arity" for a fn with two fixed arities of the same count
 - Speed up map, vector and set literals with non-constant elements in CLJS (map and vector about 4x)
 - Speed up `swap!` and `swap-vals!` with extra args (about 3.5x on the JVM)
 - Fix `swap!` and `swap-vals!` with 3 or more extra args on a `deftype`, `defrecord` or `reify` of `IAtom` or `IAtom2`
