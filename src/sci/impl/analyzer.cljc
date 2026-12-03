@@ -1011,7 +1011,10 @@
 (defn return-if
   [ctx expr]
   (let [exprs (rest expr)
-        children (analyze-children ctx exprs)
+        children (when (seq exprs)
+                   (into [(analyze (without-recur-target ctx) (first exprs))]
+                         (map #(analyze ctx %))
+                         (rest exprs)))
         stack (utils/stack-frame (meta expr) nil true)]
     (case (count children)
       (0 1) (throw-error-with-location "Too few arguments to if" expr)

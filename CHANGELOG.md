@@ -17,6 +17,7 @@ SCI is used in [babashka](https://github.com/babashka/babashka),
 - Allow a type hint that names a host interface SCI implements as a protocol, such as `^clojure.lang.IDeref`
 - Fix [#1146](https://github.com/babashka/sci/pull/1146): `recur` in a `reify`, `deftype` or `defrecord` method takes the parameters after `this`
 - Fix [#1145](https://github.com/babashka/sci/issues/1145): `recur` in `lazy-seq` takes no args and reruns the body
+- Throw "Can only recur from tail position" for `recur` in an `if` test, such as `(if (recur 1) 1 2)`
 - Fix `lazy-seq` in a recurring `loop` or fn reading the locals of a later iteration
 - Speed up map literals with non-constant keys or values (about 6x on the JVM)
 - Speed up map, vector and set literals with non-constant elements in CLJS (map and vector about 4x)
