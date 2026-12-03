@@ -1020,7 +1020,7 @@
   [ctx expr]
   (let [exprs (rest expr)
         children (when (seq exprs)
-                   (into [(analyze (without-recur-target ctx) (first exprs))]
+                   (into [(analyze (non-tail-ctx ctx) (first exprs))]
                          (map #(analyze ctx %))
                          (rest exprs)))
         stack (utils/stack-frame (meta expr) nil true)]
