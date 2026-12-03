@@ -492,8 +492,7 @@
                                (throw-error-with-location "Can't have 2 overloads with same arity" fn-expr))
                              (-> acc
                                  (assoc :min-varargs (or new-min-varargs min-varargs)
-                                        :max-fixed (max fixed-arity
-                                                        max-fixed))
+                                        :max-fixed (if var-arg-name max-fixed (max fixed-arity max-fixed)))
                                  (cond-> (not var-arg-name) (update :fixed-arities conj fixed-arity))
                                  (update :bodies conj (assoc body :orig orig-body))
                                  (update :arglists conj arglist))))
@@ -502,8 +501,8 @@
                           :fixed-arities #{}
                           :min-varargs nil
                           :max-fixed -1} bodies)
-        _ (let [{:keys [min-varargs fixed-arities]} analyzed-bodies]
-            (when (and min-varargs (some #(> % min-varargs) fixed-arities))
+        _ (let [{:keys [min-varargs max-fixed]} analyzed-bodies]
+            (when (and min-varargs (> max-fixed min-varargs))
               (throw-error-with-location
                "Can't have fixed arity function with more params than variadic function" fn-expr)))
         cb-idens-by-arity (get-in @closure-bindings parents)
