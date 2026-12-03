@@ -38,14 +38,16 @@
 (defn with-recur-target [ctx v]
   (assoc ctx :recur-target v))
 
-(defn without-recur-target
-  ([ctx]
-   (assoc ctx :recur-target false))
-  ([ctx reason]
-   (assoc ctx :recur-target false :no-recur-reason reason)))
-
 (defn recur-target? [ctx]
   (:recur-target ctx))
+
+(defn without-recur-target
+  ([ctx]
+   (if (recur-target? ctx)
+     (assoc ctx :recur-target false)
+     ctx))
+  ([ctx reason]
+   (assoc ctx :recur-target false :no-recur-reason reason)))
 
 #?(:cljd nil :clj (set! *warn-on-reflection* true))
 
@@ -319,13 +321,8 @@
 (defn analyze-children [ctx children]
   (mapv #(analyze ctx %) children))
 
-(defn non-tail-ctx [ctx]
-  (if (recur-target? ctx)
-    (without-recur-target ctx)
-    ctx))
-
 (defn analyze-args [ctx args]
-  (analyze-children (non-tail-ctx ctx) args))
+  (analyze-children (without-recur-target ctx) args))
 
 (defrecord FnBody [params body fixed-arity var-arg-name self-ref-idx iden->invoke-idx])
 
@@ -1020,7 +1017,7 @@
   [ctx expr]
   (let [exprs (rest expr)
         children (when (seq exprs)
-                   (into [(analyze (non-tail-ctx ctx) (first exprs))]
+                   (into [(analyze (without-recur-target ctx) (first exprs))]
                          (map #(analyze ctx %))
                          (rest exprs)))
         stack (utils/stack-frame (meta expr) nil true)]
@@ -2350,7 +2347,7 @@
                        [:call-direct get [arg0 f* arg1] nil]))
                   (throw-error-with-location (str "Wrong number of args (" ccount ") passed to: " f*) expr)))
               :else
-              (let [f (analyze (non-tail-ctx ctx) f*)
+              (let [f (analyze (without-recur-target ctx) f*)
                     children (analyze-args ctx (rest expr))
                     stack (utils/stack-frame m nil)
                     node (return-call ctx
