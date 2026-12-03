@@ -473,7 +473,7 @@
         ctx (assoc ctx :outer-idens bound-idens)
         closure-bindings (:closure-bindings ctx)
         analyzed-bodies (reduce
-                         (fn [{:keys [:max-fixed :min-varargs :fixed-arities] :as acc} body]
+                         (fn [{:keys [max-fixed min-varargs fixed-arities] :as acc} body]
                            (let [orig-body body
                                  arglist (first body)
                                  body (expand-fn-args+body ctx body macro? fn-name fn-id async?)
