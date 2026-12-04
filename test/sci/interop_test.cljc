@@ -59,6 +59,8 @@
        (when-not tu/native?
          (is (= "clojure.core$int_QMARK_" (tu/eval* "(defn foo [^Object x] (.getClass x)) (.getName (foo int?))"
                                                     {:classes {'java.lang.Class Class}})))))
+     (testing "^Object hint reflects getMessage on the runtime class"
+       (is (= "y" (eval* "(let [^Object e (ex-info \"y\" {})] (.getMessage e))"))))
      (testing "resolve target class at analysis time"
        (is (= "message" (eval* "
 (ns foo (:import [clojure.lang ExceptionInfo]))

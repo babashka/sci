@@ -418,22 +418,15 @@
 #?(:cljd nil
    :clj
    (deftest type-hint-let-pops-after-nest-test
-     (try
-       (sci/eval-string "
+     (is (= 2 (sci/eval-string "
 (defn- nested-hint [^Number n]
   (let [^BigDecimal n (BigDecimal. -123)]
-    ;; .abs is available on BigDecimal but not non Number, should work
     (.abs n))
-  ;; longValue is available on Number, should work
   (.longValue n)
-  ;; precision is not available on BigDecimal but not on Number, should throw
   (.precision n))
 
 (nested-hint (BigDecimal. -42))"
-                        {:classes {'BigDecimal BigDecimal :allow :all}})
-       (is false "expected a throw")
-       (catch Exception e
-         (is (= "precision" (-> e ex-data :message)))))))
+                               {:classes {'BigDecimal BigDecimal :allow :all}})))))
 
 #?(:cljd nil
    :clj
