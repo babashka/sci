@@ -14,6 +14,7 @@ SCI is used in [babashka](https://github.com/babashka/babashka),
 
 ### Enhancements / fixes
 
+- Call the new value of a mutable `deftype` field after `set!`, such as `(set! f inc) (f 1)` in a method
 - Allow `deftype` to implement `clojure.lang.IFn` on the JVM, such as `(deftype Foo [] clojure.lang.IFn (invoke [_ x] x))`
 - Allow a type hint that names a host interface SCI implements as a protocol, such as `^clojure.lang.IDeref`
 - Throw "Can only recur from tail position" for `recur` in a call argument or in function position, such as `(inc (recur 1))`
