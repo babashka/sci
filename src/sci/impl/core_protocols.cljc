@@ -342,6 +342,8 @@
 
 ;;;; end IAtom
 
+;;;; IRef
+
 #?(:clj (defmulti addWatch types/type-method-dispatch))
 #?(:clj (defmulti removeWatch types/type-method-dispatch))
 #?(:clj (defmulti getWatches types/type-method-dispatch))
@@ -403,6 +405,8 @@
        :methods #{addWatch removeWatch getWatches setValidator getValidator}
        :ns clj-lang-ns}
       {:ns clj-lang-ns})))
+
+;;;; end IRef
 
 ;;;; IPrintWithWriter (CLJS only)
 
