@@ -2095,15 +2095,33 @@
              acc)))
        args)))
 
+(defn- return-computed-call [ctx expr f m]
+  (let [children (analyze-args ctx (rest expr))
+        stack (utils/stack-frame m nil)
+        node (return-call ctx
+                          expr
+                          f children stack
+                          #?(:cljd (fn [ctx bindings f]
+                                     (t/eval f ctx bindings))
+                             :cljs (if (utils/var? f)
+                                     (fn [ctx bindings f]
+                                       (t/eval @f ctx bindings))
+                                     (fn [ctx bindings f]
+                                       (t/eval f ctx bindings)))
+                             :clj (fn [ctx bindings f]
+                                    (t/eval f ctx bindings))))]
+    #?(:cljs (if (utils/var? f)
+               node
+               ;; computed callee, e.g. ((add 1) 2): the callee
+               ;; node compiles like any child expression
+               (t/attach-ast node [:call-node f children stack]))
+       :default node)))
+
 (defn analyze-call [ctx expr m top-level?]
   (with-top-level-loc top-level? m
     (try
       (let [f* (first expr)]
-        (cond (and (symbol? f*)
-                   (contains? (:deftype-fields ctx) f*)
-                   (:mutable (meta (resolve/resolve-symbol ctx f* false))))
-              (analyze ctx (with-meta (cons (list 'do f*) (rest expr)) (meta expr)))
-              (or (symbol? f*)
+        (cond (or (symbol? f*)
                   (and (utils/var? f*) (macro? f*)))
               (let [fsym f*
                     ;; in call position Clojure prioritizes special symbols over
@@ -2119,7 +2137,9 @@
                     eval? (and f-meta (:sci.impl/op f-meta))
                     fast-path (-> f-meta :sci.impl/fast-path)
                     f (or fast-path f)]
-                (cond (and f-meta (::static-access f-meta))
+                (cond (and f-meta (:mutable f-meta))
+                      (return-computed-call ctx expr f m)
+                      (and f-meta (::static-access f-meta))
                       #?(:cljs
                          (let [[class method-path] f
                                last-path (last method-path)
@@ -2351,27 +2371,7 @@
                        [:call-direct get [arg0 f* arg1] nil]))
                   (throw-error-with-location (str "Wrong number of args (" ccount ") passed to: " f*) expr)))
               :else
-              (let [f (analyze (without-recur-target ctx) f*)
-                    children (analyze-args ctx (rest expr))
-                    stack (utils/stack-frame m nil)
-                    node (return-call ctx
-                                      expr
-                                      f children stack
-                                      #?(:cljd (fn [ctx bindings f]
-                                                 (t/eval f ctx bindings))
-                                         :cljs (if (utils/var? f)
-                                                 (fn [ctx bindings f]
-                                                   (t/eval @f ctx bindings))
-                                                 (fn [ctx bindings f]
-                                                   (t/eval f ctx bindings)))
-                                         :clj (fn [ctx bindings f]
-                                                (t/eval f ctx bindings))))]
-                #?(:cljs (if (utils/var? f)
-                           node
-                           ;; computed callee, e.g. ((add 1) 2): the callee
-                           ;; node compiles like any child expression
-                           (t/attach-ast node [:call-node f children stack]))
-                   :default node))))
+              (return-computed-call ctx expr (analyze (without-recur-target ctx) f*) m)))
       (catch #?(:cljd Object
                 :clj Exception
                 :cljs :default) e

@@ -268,6 +268,11 @@
                                              "^:volatile-mutable" #?(:cljd "^:volatile-mutable"
                                                      :clj "^:volatile-mutable"
                                                                      :cljs "^:mutable"))))))
+  (testing "a let local shadows a mutable field in call position"
+    (is (= 0 (sci/eval-string (str/replace "(defprotocol GetX (getX [_])) (deftype Foo [^:volatile-mutable x y] GetX (getX [_] (let [x dec] (x 1)))) (getX (->Foo inc 0))"
+                                           "^:volatile-mutable" #?(:cljd "^:volatile-mutable"
+                                                                   :clj "^:volatile-mutable"
+                                                                   :cljs "^:mutable"))))))
 
   #?(:clj
      (is (re-find #"#object\[user.Foo" (sci/with-out-str (sci/eval-string "(deftype Foo []) (prn (->Foo))" {:namespaces {'clojure.core {'print-method print-method}} :classes {:allow :all}})))))
