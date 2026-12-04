@@ -263,8 +263,8 @@
                                                      :clj "^:volatile-mutable"
                                                                 :cljs "^:mutable"))
                            {}))))
-  (testing "TODO fix"
-    #_(is (= 2 (sci/eval-string (str/replace "(defprotocol GetX (getX [_])) (deftype Foo [^:volatile-mutable x y] GetX (getX [_] (set! x inc) (x 1))) (getX (->Foo identity 0))"
+  (testing "calling a mutable field after set! calls the new value"
+    (is (= 2 (sci/eval-string (str/replace "(defprotocol GetX (getX [_])) (deftype Foo [^:volatile-mutable x y] GetX (getX [_] (set! x inc) (x 1))) (getX (->Foo identity 0))"
                                              "^:volatile-mutable" #?(:cljd "^:volatile-mutable"
                                                      :clj "^:volatile-mutable"
                                                                      :cljs "^:mutable"))))))

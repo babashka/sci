@@ -2099,7 +2099,11 @@
   (with-top-level-loc top-level? m
     (try
       (let [f* (first expr)]
-        (cond (or (symbol? f*)
+        (cond (and (symbol? f*)
+                   (contains? (:deftype-fields ctx) f*)
+                   (:mutable (meta (resolve/resolve-symbol ctx f* false))))
+              (analyze ctx (with-meta (cons (list 'do f*) (rest expr)) (meta expr)))
+              (or (symbol? f*)
                   (and (utils/var? f*) (macro? f*)))
               (let [fsym f*
                     ;; in call position Clojure prioritizes special symbols over
