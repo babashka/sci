@@ -1587,8 +1587,27 @@
        (resolve/lookup (assoc ctx :bindings {}) var-name false nil true))
       (throw-error-with-location (str "Unable to resolve var: " var-name) expr)))
 
+#?(:clj
+   (defn- mutable-field-target [ctx obj]
+     (when (and (seq? obj) (= 2 (count obj)) (simple-symbol? (first obj)))
+       (let [n (name (first obj))]
+         (when (str/starts-with? n ".-")
+           (let [field (get (:deftype-fields ctx) (symbol (subs n 2)))
+                 m (meta field)]
+             (when (or (:volatile-mutable m) (:unsynchronized-mutable m))
+               field)))))))
+
 (defn analyze-set! [ctx [_ obj v :as expr]]
   (cond
+    #?@(:clj [(mutable-field-target ctx obj)
+              (let [mutator (get (:local->mutator ctx) (mutable-field-target ctx obj))
+                    instance (analyze ctx (second obj))
+                    v (analyze ctx v)]
+                (sci.impl.types/->Node
+                 (let [instance (t/eval instance ctx bindings)
+                       v (t/eval v ctx bindings)]
+                   (mutator instance v))
+                 nil))])
     #?@(:cljs [(and (= 4 (count expr))
                     (str/starts-with? (str v) "-"))
                (let [obj (analyze ctx obj)

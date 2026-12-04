@@ -233,6 +233,16 @@
   #?(:cljs
      (testing "external set! on a mutable field, sandboxed"
        (is (= 43 (tu/eval* "(deftype Foo [a ^:mutable b]) (def x (->Foo 1 2)) (set! (.-b x) 43) (.-b x)" {})))))
+  #?(:clj
+     (testing "set! on (.-x this) assigns a mutable field in a method"
+       (is (= [2 2] (tu/eval* "(defprotocol IBump (bump [_])) (deftype Foo [^:volatile-mutable x] IBump (bump [this] [(set! (.-x this) (inc x)) x])) (bump (->Foo 1))" {})))))
+  #?(:clj
+     (testing "set! on (.-x target) evaluates the target before the value"
+       (is (= [:target :val] (tu/eval* "(defprotocol P (m [_])) (deftype Foo [^:volatile-mutable x] P (m [this] (let [log (atom [])] (set! (.-x (do (swap! log conj :target) this)) (do (swap! log conj :val) 1)) @log))) (m (->Foo 0))" {})))))
+  #?(:clj
+     (testing "set! on (.-y this) throws for an immutable field"
+       (is (thrown-with-msg? Exception #"Invalid assignment target"
+                             (tu/eval* "(defprotocol IBump (bump [_])) (deftype Foo [y] IBump (bump [this] (set! (.-y this) 1))) (bump (->Foo 1))" {})))))
   (is
    (= 10
       (tu/eval* (str/replace "(defprotocol IFoo (setField [_]) (getField [_])) (deftype Foo [^:volatile-mutable a] IFoo (setField [_] (set! a 10)) (getField [_] a)) (getField (doto (->Foo nil) (setField)))"
