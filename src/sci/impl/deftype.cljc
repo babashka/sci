@@ -511,9 +511,10 @@
         ;; resolve to the same object instances carry. -create-type adopts it
         ;; at eval time, adding the constructor var and (on CLJS) the JS
         ;; prototype.
+        sci-type (lang/->Type {:sci.impl/type-name rec-type})
         _ (swap! (:env ctx) update-in
                  [:namespaces (symbol (namespace tagged-name)) :types]
-                 assoc record-name (lang/->Type {:sci.impl/type-name rec-type}))
+                 assoc record-name sci-type)
         result
         (if record?
           ;; Record-specific: only type creation + protocol impls
@@ -586,7 +587,8 @@
                                     (~constructor-sym {:methods (hash-map ~@method-entries)
                                                        :fields (hash-map ~@field-entries)
                                                        :protocols ~protocols-form}))))
-                 (standard-scitype-path ctx form rec-type record-name factory-fn-sym
+                 (standard-scitype-path (assoc ctx :deftype-type sci-type)
+                                        form rec-type record-name factory-fn-sym
                                         fields field-set protocol-impls error-hint)))
              :default
              (let [transform-bodies

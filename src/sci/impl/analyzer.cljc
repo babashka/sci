@@ -1587,60 +1587,84 @@
        (resolve/lookup (assoc ctx :bindings {}) var-name false nil true))
       (throw-error-with-location (str "Unable to resolve var: " var-name) expr)))
 
+#?(:clj
+   (defn- mutable-field-target [ctx obj]
+     (when (and (seq? obj) (= 2 (count obj)) (simple-symbol? (first obj)))
+       (let [n (name (first obj))]
+         (when (str/starts-with? n ".-")
+           (when-let [field (get (:deftype-fields ctx) (symbol (subs n 2)))]
+             (let [m (meta field)]
+               (when (or (:volatile-mutable m) (:unsynchronized-mutable m))
+                 field))))))))
+
 (defn analyze-set! [ctx [_ obj v :as expr]]
-  (cond
-    #?@(:cljs [(and (= 4 (count expr))
-                    (str/starts-with? (str v) "-"))
-               (let [obj (analyze ctx obj)
-                     ;; utils/munge-str, like the read path: dashes munge,
-                     ;; reserved words don't (issue 987)
-                     prop (utils/munge-str (subs (str v) 1))
-                     v (analyze ctx (nth expr 3))]
-                 (sci.impl.types/->Node
-                  (let [obj (t/eval obj ctx bindings)
-                        v (t/eval v ctx bindings)]
-                    ;; set! returns the assigned value, like CLJS
-                    (gobj/set obj prop v)
-                    v)
-                  nil
-                  (when (:unrestricted ctx)
-                    [:iset obj prop v])))])
-    (symbol? obj) ;; assume dynamic var
-    (let [sym obj
-          obj (resolve/resolve-symbol ctx obj)
-          v (analyze ctx v)]
-      (cond (utils/var? obj)
-            (sci.impl.types/->Node
-             (let [v (t/eval v ctx bindings)]
-               (t/setVal obj v))
-             nil)
-            (:mutable (meta obj))
-            (let [instance (resolve/resolve-symbol ctx '__sci_this)
-                  mutator (get (:local->mutator ctx) sym)]
+  (let [#?@(:clj [field (mutable-field-target ctx obj)])]
+    (cond
+      #?@(:clj [field
+                (let [mutator (get (:local->mutator ctx) field)
+                      sci-type (:deftype-type ctx)
+                      instance (analyze ctx (second obj))
+                      v (analyze ctx v)]
+                  (sci.impl.types/->Node
+                   (let [instance (t/eval instance ctx bindings)
+                         v (t/eval v ctx bindings)]
+                     (if (and (instance? sci.impl.types.SciTypeInstance instance)
+                              (identical? sci-type (sci.impl.types/-get-type instance)))
+                       (mutator instance v)
+                       (throw-error-with-location "Invalid assignment target" expr)))
+                   nil))])
+      #?@(:cljs [(and (= 4 (count expr))
+                      (str/starts-with? (str v) "-"))
+                 (let [obj (analyze ctx obj)
+                       ;; utils/munge-str, like the read path: dashes munge,
+                       ;; reserved words don't (issue 987)
+                       prop (utils/munge-str (subs (str v) 1))
+                       v (analyze ctx (nth expr 3))]
+                   (sci.impl.types/->Node
+                    (let [obj (t/eval obj ctx bindings)
+                          v (t/eval v ctx bindings)]
+                      ;; set! returns the assigned value, like CLJS
+                      (gobj/set obj prop v)
+                      v)
+                    nil
+                    (when (:unrestricted ctx)
+                      [:iset obj prop v])))])
+      (symbol? obj) ;; assume dynamic var
+      (let [sym obj
+            obj (resolve/resolve-symbol ctx obj)
+            v (analyze ctx v)]
+        (cond (utils/var? obj)
               (sci.impl.types/->Node
-               (let [v (t/eval v ctx bindings)
-                     instance (t/eval instance ctx bindings)]
-                 (mutator instance v))
-               nil))
-            :else (throw-error-with-location "Invalid assignment target" expr)))
-    #?@(:cljs [(seq? obj)
-               (let [obj (analyze ctx obj)
-                     v (analyze ctx v)
-                     info (meta obj)
-                     ;; munge like the read path, so the write lands on the
-                     ;; key (.-foo-bar o) reads (issue 987)
-                     k (utils/munge-str (subs (::method-name info) 1))
-                     obj (::instance-expr info)]
-                 (sci.impl.types/->Node
-                  (let [obj (t/eval obj ctx bindings)
-                        v (t/eval v ctx bindings)]
-                    ;; set! returns the assigned value, like CLJS
-                    (gobj/set obj k v)
-                    v)
-                  nil
-                  (when (:unrestricted ctx)
-                    [:iset obj k v])))])
-    :else (throw-error-with-location "Invalid assignment target" expr)))
+               (let [v (t/eval v ctx bindings)]
+                 (t/setVal obj v))
+               nil)
+              (:mutable (meta obj))
+              (let [instance (resolve/resolve-symbol ctx '__sci_this)
+                    mutator (get (:local->mutator ctx) sym)]
+                (sci.impl.types/->Node
+                 (let [v (t/eval v ctx bindings)
+                       instance (t/eval instance ctx bindings)]
+                   (mutator instance v))
+                 nil))
+              :else (throw-error-with-location "Invalid assignment target" expr)))
+      #?@(:cljs [(seq? obj)
+                 (let [obj (analyze ctx obj)
+                       v (analyze ctx v)
+                       info (meta obj)
+                       ;; munge like the read path, so the write lands on the
+                       ;; key (.-foo-bar o) reads (issue 987)
+                       k (utils/munge-str (subs (::method-name info) 1))
+                       obj (::instance-expr info)]
+                   (sci.impl.types/->Node
+                    (let [obj (t/eval obj ctx bindings)
+                          v (t/eval v ctx bindings)]
+                      ;; set! returns the assigned value, like CLJS
+                      (gobj/set obj k v)
+                      v)
+                    nil
+                    (when (:unrestricted ctx)
+                      [:iset obj k v])))])
+      :else (throw-error-with-location "Invalid assignment target" expr))))
 
 ;;;; End vars
 
