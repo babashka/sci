@@ -1602,12 +1602,16 @@
     (cond
       #?@(:clj [field
                 (let [mutator (get (:local->mutator ctx) field)
+                      sci-type (:deftype-type ctx)
                       instance (analyze ctx (second obj))
                       v (analyze ctx v)]
                   (sci.impl.types/->Node
                    (let [instance (t/eval instance ctx bindings)
                          v (t/eval v ctx bindings)]
-                     (mutator instance v))
+                     (if (and (instance? sci.impl.types.SciTypeInstance instance)
+                              (identical? sci-type (sci.impl.types/-get-type instance)))
+                       (mutator instance v)
+                       (throw-error-with-location "Invalid assignment target" expr)))
                    nil))])
       #?@(:cljs [(and (= 4 (count expr))
                       (str/starts-with? (str v) "-"))
