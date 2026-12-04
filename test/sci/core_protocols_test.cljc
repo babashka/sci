@@ -313,6 +313,15 @@
   (getWatches [_] (:watches @state))
   (setValidator [_ f] (swap! state assoc :validator f) :ignored)
   (getValidator [_] (:validator @state))))"
+           iref-deref-src "(deftype R [^:volatile-mutable watches ^:volatile-mutable validator]
+  clojure.lang.IRef
+  (deref [_] watches)
+  (addWatch [this k f] (set! watches (assoc watches k f)) this)
+  (removeWatch [this k] (set! watches (dissoc watches k)) this)
+  (getWatches [_] watches)
+  (setValidator [_ f] (set! validator f) :ignored)
+  (getValidator [_] validator))
+(def r (->R {} nil))"
            defrecord-src "(defrecord R [state]
   clojure.lang.IDeref (deref [_] (:watches @state))
   clojure.lang.IRef
@@ -329,8 +338,8 @@
  (set-validator! r pos?)
  (= pos? (get-validator r))]"
            expected [true [:a] true {} nil true]]
-       (doseq [[desc src] [["deftype" deftype-src] ["defrecord" defrecord-src] ["reify" reify-src]]]
-         (testing (str desc " of IRef dispatches add-watch, remove-watch, set-validator! and get-validator")
+       (doseq [[desc src] [["deftype of IRef" deftype-src] ["deftype of IRef with deref" iref-deref-src] ["defrecord of IRef" defrecord-src] ["reify of IRef" reify-src]]]
+         (testing (str desc " dispatches add-watch, remove-watch, set-validator! and get-validator")
            (is (= expected (eval* (str src prog)))))))
      (testing "add-watch and set-validator! on an atom call the host implementation"
        (is (= [2 :invalid true]
@@ -345,3 +354,10 @@
      (testing "add-watch on a deftype without IRef throws ClassCastException"
        (is (= "class java.lang.ClassCastException"
               (eval* "(deftype Plain []) (try (add-watch (->Plain) :k inc) (catch Exception e (str (type e))))"))))))
+
+#?(:cljs
+   (deftest validator-test
+     (is (= [:invalid true]
+            (eval* "(def a (atom 1))
+(set-validator! a pos?)
+[(try (reset! a -1) (catch :default _ :invalid)) (= pos? (get-validator a))]")))))
