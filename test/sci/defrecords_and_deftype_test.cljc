@@ -690,6 +690,19 @@
            (sci/eval-string "
 (defrecord Plain [x])
 (ifn? (->Plain 1))" opts))))
+    (testing "ifn? is false for deftypes without IFn"
+      (is (false? (sci/eval-string "(deftype Plain [x]) (ifn? (->Plain 1))" opts))))
+    #?(:clj
+       (testing "calling a deftype or record without IFn throws ClassCastException"
+         (is (= (repeat 3 ["class java.lang.ClassCastException" "class user.Plain cannot be cast to class clojure.lang.IFn"])
+                (sci/eval-string "
+(deftype Plain [x])
+(defn err [f] (try (f) (catch Exception e [(str (type e)) (ex-message e)])))
+[(err #((->Plain 1) 1)) (err #(apply (->Plain 1) [1])) (err #((->Plain 1)))]" opts)))
+         (is (= ["class java.lang.ClassCastException" "class user.PlainRec cannot be cast to class clojure.lang.IFn"]
+                (sci/eval-string "
+(defrecord PlainRec [x])
+(try ((->PlainRec 1) 1) (catch Exception e [(str (type e)) (ex-message e)]))" opts)))))
     #?(:clj
        (testing "defrecord with IFn via class resolution (as in babashka)"
          (is (= 3

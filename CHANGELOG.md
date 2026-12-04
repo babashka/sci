@@ -14,6 +14,7 @@ SCI is used in [babashka](https://github.com/babashka/babashka),
 
 ### Enhancements / fixes
 
+- Throw `ClassCastException` when calling a `deftype` or `defrecord` without `IFn` on the JVM, instead of a `NullPointerException`
 - Allow `(set! (.-x this) v)` on a mutable `deftype` field on the JVM
 - Call the new value of a mutable `deftype` field after `set!`, such as `(set! f inc) (f 1)` in a method
 - Allow `deftype` to implement `clojure.lang.IFn` on the JVM, such as `(deftype Foo [] clojure.lang.IFn (invoke [_ x] x))`
