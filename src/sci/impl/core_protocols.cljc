@@ -3,7 +3,7 @@
   (:refer-clojure :exclude [deref -deref -swap! -reset! inst-ms inst-ms*])
   (:require
    [sci.impl.deftype]
-   #?@(:cljs [] :default [[sci.impl.multimethods :as mm]])
+   #?(:cljd [sci.impl.multimethods :as mm])
    #?(:cljs [sci.impl.copy-vars :as copy-vars])
    [sci.impl.records]
    [sci.impl.types :as types]
@@ -390,7 +390,7 @@
        :cljs (cljs.core/implements? types/SciTypeInstance x))
     ;; cljd has no get-method, query the SciMultiFn method-table directly
     #?(:cljd (boolean (mm/get-method-impl types/sci-invoke (types/type-impl x)))
-       :clj (boolean (mm/get-method-impl types/sci-invoke (types/type-impl x)))
+       :clj (contains? (meta (types/-get-type x)) :clojure.lang/invoke)
        :cljs (boolean (get-method types/sci-invoke (types/type-impl x))))
     #?@(:cljd [(instance? types/Reified x)
                (boolean (get (types/getMethods x) '-invoke))]
