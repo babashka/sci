@@ -292,3 +292,73 @@
        ;; tracked on the shared Inst var by type name, so extending Inst to
        ;; user.Foo in one context is visible from another
        (is (false? (eval* "(defrecord NotAnInst [t]) (satisfies? Inst (->NotAnInst 1))"))))))
+
+#?(:cljd nil
+   :clj
+   (deftest iref-test
+     (let [deftype-src "(deftype R [^:volatile-mutable watches ^:volatile-mutable validator]
+  clojure.lang.IDeref (deref [_] watches)
+  clojure.lang.IRef
+  (addWatch [this k f] (set! watches (assoc watches k f)) this)
+  (removeWatch [this k] (set! watches (dissoc watches k)) this)
+  (getWatches [_] watches)
+  (setValidator [_ f] (set! validator f) :ignored)
+  (getValidator [_] validator))
+(def r (->R {} nil))"
+           reify-src "(def state (atom {}))
+(def r (reify
+  clojure.lang.IDeref (deref [_] (:watches @state))
+  clojure.lang.IRef
+  (addWatch [this k f] (swap! state assoc-in [:watches k] f) this)
+  (removeWatch [this k] (swap! state update :watches dissoc k) this)
+  (getWatches [_] (:watches @state))
+  (setValidator [_ f] (swap! state assoc :validator f) :ignored)
+  (getValidator [_] (:validator @state))))"
+           iref-deref-src "(deftype R [^:volatile-mutable watches ^:volatile-mutable validator]
+  clojure.lang.IRef
+  (deref [_] watches)
+  (addWatch [this k f] (set! watches (assoc watches k f)) this)
+  (removeWatch [this k] (set! watches (dissoc watches k)) this)
+  (getWatches [_] watches)
+  (setValidator [_ f] (set! validator f) :ignored)
+  (getValidator [_] validator))
+(def r (->R {} nil))"
+           defrecord-src "(defrecord R [state]
+  clojure.lang.IDeref (deref [_] (:watches @state))
+  clojure.lang.IRef
+  (addWatch [this k f] (swap! state assoc-in [:watches k] f) this)
+  (removeWatch [this k] (swap! state update :watches dissoc k) this)
+  (getWatches [_] (:watches @state))
+  (setValidator [_ f] (swap! state assoc :validator f) :ignored)
+  (getValidator [_] (:validator @state)))
+(def r (->R (atom {})))"
+           prog "[(identical? r (add-watch r :a inc))
+ (keys @r)
+ (identical? r (remove-watch r :a))
+ @r
+ (set-validator! r pos?)
+ (= pos? (get-validator r))]"
+           expected [true [:a] true {} nil true]]
+       (doseq [[desc src] [["deftype of IRef" deftype-src] ["deftype of IRef with deref" iref-deref-src] ["defrecord of IRef" defrecord-src] ["reify of IRef" reify-src]]]
+         (testing (str desc " dispatches add-watch, remove-watch, set-validator! and get-validator")
+           (is (= expected (eval* (str src prog)))))))
+     (testing "add-watch and set-validator! on an atom call the host implementation"
+       (is (= [2 :invalid true]
+              (eval* "(def calls (atom 0))
+(def a (atom 1))
+(add-watch a :k (fn [_ _ _ _] (swap! calls inc)))
+(swap! a inc) (swap! a inc)
+(remove-watch a :k)
+(swap! a inc)
+(set-validator! a pos?)
+[@calls (try (reset! a -1) (catch Exception _ :invalid)) (= pos? (get-validator a))]"))))
+     (testing "add-watch on a deftype without IRef throws ClassCastException"
+       (is (= "class java.lang.ClassCastException"
+              (eval* "(deftype Plain []) (try (add-watch (->Plain) :k inc) (catch Exception e (str (type e))))"))))))
+
+#?(:cljs
+   (deftest validator-test
+     (is (= [:invalid true]
+            (eval* "(def a (atom 1))
+(set-validator! a pos?)
+[(try (reset! a -1) (catch :default _ :invalid)) (= pos? (get-validator a))]")))))
