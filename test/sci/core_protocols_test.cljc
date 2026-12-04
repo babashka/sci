@@ -293,7 +293,8 @@
        ;; user.Foo in one context is visible from another
        (is (false? (eval* "(defrecord NotAnInst [t]) (satisfies? Inst (->NotAnInst 1))"))))))
 
-#?(:clj
+#?(:cljd nil
+   :clj
    (deftest iref-test
      (let [deftype-src "(deftype R [^:volatile-mutable watches ^:volatile-mutable validator]
   clojure.lang.IDeref (deref [_] watches)
