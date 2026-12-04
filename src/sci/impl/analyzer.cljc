@@ -1219,7 +1219,7 @@
                         (do (vreset! has-types? true)
                             (aset arg-types idx t)))))))
        (with-meta (let [cache (volatile! nil)
-                        tag-class (when-some [tc (:tag-class (meta instance-expr))] (object-array [tc]))]
+                        tag-class (:tag-class (meta instance-expr))]
                     (sci.impl.types/->Node
                      (eval/eval-instance-method-invocation
                       ctx bindings instance-expr meth-name meth-name* meth-sym field-access args arg-count
