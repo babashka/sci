@@ -258,75 +258,81 @@
                     :cljs (interop/invoke-instance-field instance-expr* (aget cached 2) method-str))
                  #?(:clj (interop/invoke-instance-method-cached ctx bindings instance-expr* (aget ^objects cached 2) method-str cache cached args arg-count arg-types)
                     :cljs (interop/invoke-instance-method ctx bindings instance-expr* (aget cached 2) method-str args arg-count arg-types)))
-               (#?(:clj loop :default let) [instance-class instance-class
-                                                fallback? false]
-                 (let [allowed? (or
-                                 #?(:cljs allowed)
-                                 (let [instance-class-name #?(:clj (.getName ^Class instance-class)
-                                                              :cljs (.-name instance-class))]
-                                   (or (get class->opts (symbol instance-class-name))
-                                       (get class->opts :allow))))
-                       ^Class target-class (if allowed? instance-class
-                                               (when-let [f (:public-class env)]
-                                                 (f instance-expr*)))]
-                   (when-not #?(:clj target-class
-                                :cljs allowed?)
-                     (throw-error-with-location (str "Method " method-str " on " instance-class " not allowed!") instance-expr))
-                   ;; resolve config independently of :allow so it wins over :allow :all
-                   (let [class-opts (or (when (map? allowed?) allowed?)
-                                        (get class->opts
-                                             (symbol #?(:clj (.getName ^Class instance-class)
-                                                        :cljs (.-name instance-class))))
-                                        (when target-class
+               (if #?(:clj (and cached
+                                (identical? class->opts (aget ^objects cached 0))
+                                (identical? (class instance-expr*) (aget ^objects cached 1)))
+                      :default false)
+                 ;; the hinted class lacks the member and the site resolved it on this runtime class
+                 #?(:clj (if field-access
+                           (.get ^java.lang.reflect.Field (aget ^objects cached 4) instance-expr*)
+                           (interop/invoke-instance-method-cached ctx bindings instance-expr* (aget ^objects cached 2) method-str cache cached args arg-count arg-types))
+                    :default nil)
+                 (#?(:clj loop :default let) [instance-class instance-class]
+                   (let [allowed? (or
+                                   #?(:cljs allowed)
+                                   (let [instance-class-name #?(:clj (.getName ^Class instance-class)
+                                                                :cljs (.-name instance-class))]
+                                     (or (get class->opts (symbol instance-class-name))
+                                         (get class->opts :allow))))
+                         ^Class target-class (if allowed? instance-class
+                                                 (when-let [f (:public-class env)]
+                                                   (f instance-expr*)))]
+                     (when-not #?(:clj target-class
+                                  :cljs allowed?)
+                       (throw-error-with-location (str "Method " method-str " on " instance-class " not allowed!") instance-expr))
+                     ;; resolve config independently of :allow so it wins over :allow :all
+                     (let [class-opts (or (when (map? allowed?) allowed?)
                                           (get class->opts
-                                               (symbol #?(:clj (.getName ^Class target-class)
-                                                          :cljs (.-name target-class))))))
-                         ;; safe to cache a :public-class result keyed on instance-class
-                         ;; unless the instance is a custom type: those share one class
-                         ;; but map to different targets per instance
-                         ;; a fallback entry is keyed on the runtime class, which the hot path never computes for a hinted site
-                         cache? (and (not fallback?)
-                                     (or (identical? target-class instance-class)
-                                         (not #?(:clj (instance? sci.impl.types.ICustomType instance-expr*)
-                                                 :cljs (implements? sci.impl.types.ICustomType instance-expr*)))))]
-                     (if field-access
-                       (let [f (get (:instance-fields class-opts) method-sym)]
-                         (case (interop/member-disposition f class-opts :instance-fields)
-                           :override
-                           (f instance-expr*)
-                           :deny
-                           (throw-error-with-location (str "Field " method-str " on " instance-class " not allowed!") instance-expr)
-                           :reflect
-                           #?(:clj (if (and (not (identical? instance-class (class instance-expr*)))
-                                            (nil? (clojure.lang.Reflector/getField target-class method-str false)))
-                                     (recur (class instance-expr*) true)
-                                     (let [field (interop/get-instance-field target-class method-str)]
-                                       (when cache?
-                                         (vreset! cache (object-array [class->opts instance-class target-class nil field nil])))
-                                       (.get ^java.lang.reflect.Field field instance-expr*)))
-                              :cljs (do (when cache?
-                                          (vreset! cache (object-array [class->opts instance-class target-class])))
-                                        (interop/invoke-instance-field instance-expr* target-class method-str)))))
-                       (let [f (get (:instance-methods class-opts) method-sym)]
-                         (case (interop/member-disposition f class-opts :instance-methods)
-                           :override
-                           (apply f instance-expr* (map #(types/eval % ctx bindings) args))
-                           :deny
-                           (throw-error-with-location (str "Method " method-str " on " instance-class " not allowed!") instance-expr)
-                           :reflect
-                           #?(:clj (let [methods (interop/instance-method-list ctx target-class method-str arg-count)]
-                                     (if (and (.isEmpty ^java.util.List methods)
-                                              (not (identical? instance-class (class instance-expr*)))
-                                              (or (pos? arg-count)
-                                                  (nil? (clojure.lang.Reflector/getField target-class method-str false))))
-                                       (recur (class instance-expr*) true)
-                                       (let [arr (object-array [class->opts instance-class target-class methods nil nil])]
+                                               (symbol #?(:clj (.getName ^Class instance-class)
+                                                          :cljs (.-name instance-class))))
+                                          (when target-class
+                                            (get class->opts
+                                                 (symbol #?(:clj (.getName ^Class target-class)
+                                                            :cljs (.-name target-class))))))
+                           ;; safe to cache a :public-class result keyed on instance-class
+                           ;; unless the instance is a custom type: those share one class
+                           ;; but map to different targets per instance
+                           cache? (or (identical? target-class instance-class)
+                                      (not #?(:clj (instance? sci.impl.types.ICustomType instance-expr*)
+                                              :cljs (implements? sci.impl.types.ICustomType instance-expr*))))]
+                       (if field-access
+                         (let [f (get (:instance-fields class-opts) method-sym)]
+                           (case (interop/member-disposition f class-opts :instance-fields)
+                             :override
+                             (f instance-expr*)
+                             :deny
+                             (throw-error-with-location (str "Field " method-str " on " instance-class " not allowed!") instance-expr)
+                             :reflect
+                             #?(:clj (if (and (not (identical? instance-class (class instance-expr*)))
+                                              (nil? (clojure.lang.Reflector/getField target-class method-str false)))
+                                       (recur (class instance-expr*))
+                                       (let [field (interop/get-instance-field target-class method-str)]
                                          (when cache?
-                                           (vreset! cache arr))
-                                         (interop/invoke-instance-method-cached ctx bindings instance-expr* target-class method-str (when cache? cache) arr args arg-count arg-types))))
-                              :cljs (do (when cache?
-                                          (vreset! cache (object-array [class->opts instance-class target-class])))
-                                        (interop/invoke-instance-method ctx bindings instance-expr* target-class method-str args arg-count arg-types)))))))))))))))
+                                           (vreset! cache (object-array [class->opts instance-class target-class nil field nil])))
+                                         (.get ^java.lang.reflect.Field field instance-expr*)))
+                                :cljs (do (when cache?
+                                            (vreset! cache (object-array [class->opts instance-class target-class])))
+                                          (interop/invoke-instance-field instance-expr* target-class method-str)))))
+                         (let [f (get (:instance-methods class-opts) method-sym)]
+                           (case (interop/member-disposition f class-opts :instance-methods)
+                             :override
+                             (apply f instance-expr* (map #(types/eval % ctx bindings) args))
+                             :deny
+                             (throw-error-with-location (str "Method " method-str " on " instance-class " not allowed!") instance-expr)
+                             :reflect
+                             #?(:clj (let [methods (interop/instance-method-list ctx target-class method-str arg-count)]
+                                       (if (and (.isEmpty ^java.util.List methods)
+                                                (not (identical? instance-class (class instance-expr*)))
+                                                (or (pos? arg-count)
+                                                    (nil? (clojure.lang.Reflector/getField target-class method-str false))))
+                                         (recur (class instance-expr*))
+                                         (let [arr (object-array [class->opts instance-class target-class methods nil nil])]
+                                           (when cache?
+                                             (vreset! cache arr))
+                                           (interop/invoke-instance-method-cached ctx bindings instance-expr* target-class method-str (when cache? cache) arr args arg-count arg-types))))
+                                :cljs (do (when cache?
+                                            (vreset! cache (object-array [class->opts instance-class target-class])))
+                                          (interop/invoke-instance-method ctx bindings instance-expr* target-class method-str args arg-count arg-types))))))))))))))))
 
 ;;;; End interop
 
