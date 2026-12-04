@@ -1635,7 +1635,9 @@
      'remove-watch #?(:clj (copy-var core-protocols/remove-watch* clojure-core-ns {:name 'remove-watch})
                       :default (copy-core-var remove-watch))
      #?@(:clj ['set-validator! (copy-var core-protocols/set-validator!* clojure-core-ns {:name 'set-validator!})
-               'get-validator (copy-var core-protocols/get-validator* clojure-core-ns {:name 'get-validator})])
+               'get-validator (copy-var core-protocols/get-validator* clojure-core-ns {:name 'get-validator})]
+         :cljs ['set-validator! (copy-core-var set-validator!)
+                'get-validator (copy-core-var get-validator)])
      'aclone (copy-core-var aclone)
      'aget (copy-core-var aget)
      'alias (copy-var sci-alias clojure-core-ns {:name 'alias})
