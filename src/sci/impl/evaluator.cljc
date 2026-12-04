@@ -284,6 +284,7 @@
                          ;; safe to cache a :public-class result keyed on instance-class
                          ;; unless the instance is a custom type: those share one class
                          ;; but map to different targets per instance
+                         ;; a fallback entry is keyed on the runtime class, which the hot path never computes for a hinted site
                          cache? (and (not fallback?)
                                      (or (identical? target-class instance-class)
                                          (not #?(:clj (instance? sci.impl.types.ICustomType instance-expr*)
