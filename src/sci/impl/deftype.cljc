@@ -353,7 +353,8 @@
                     protocol (if (utils/var? protocol) @protocol protocol)
                     protocol-ns (:ns protocol)
                     pns (cond protocol-ns (str (types/getName protocol-ns))
-                              (= Object protocol) "sci.impl.deftype")
+                              (= Object protocol) "sci.impl.deftype"
+                              (= clojure.lang.IFn protocol) "clojure.lang")
                     fq-meth-name #(if (simple-symbol? %)
                                     (symbol pns (str %))
                                     %)]

@@ -14,6 +14,7 @@ SCI is used in [babashka](https://github.com/babashka/babashka),
 
 ### Enhancements / fixes
 
+- Allow `deftype` to implement `clojure.lang.IFn` on the JVM, such as `(deftype Foo [] clojure.lang.IFn (invoke [_ x] x))`
 - Allow a type hint that names a host interface SCI implements as a protocol, such as `^clojure.lang.IDeref`
 - Throw "Can only recur from tail position" for `recur` in a call argument or in function position, such as `(inc (recur 1))`
 - Fix [#1146](https://github.com/babashka/sci/pull/1146): `recur` in a `reify`, `deftype` or `defrecord` method takes the parameters after `this`

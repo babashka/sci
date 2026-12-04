@@ -683,6 +683,16 @@
   clojure.lang.IFn
   (applyTo [_ xs] 3))
 (apply (->Dude) [])"
+                                 {:classes {'clojure.lang.IFn clojure.lang.IFn}})))))
+    #?(:clj
+       (testing "deftype with IFn via class resolution invokes and applies"
+         (is (= [2 3]
+                (sci/eval-string "
+(deftype Dude [x]
+  clojure.lang.IFn
+  (invoke [_ y] (+ x y))
+  (applyTo [_ xs] (apply + x xs)))
+[((->Dude 1) 1) (apply (->Dude 1) [2])]"
                                  {:classes {'clojure.lang.IFn clojure.lang.IFn}})))))))
 
 #?(:cljs
