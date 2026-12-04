@@ -1592,10 +1592,10 @@
      (when (and (seq? obj) (= 2 (count obj)) (simple-symbol? (first obj)))
        (let [n (name (first obj))]
          (when (str/starts-with? n ".-")
-           (let [field (get (:deftype-fields ctx) (symbol (subs n 2)))
-                 m (meta field)]
-             (when (or (:volatile-mutable m) (:unsynchronized-mutable m))
-               field)))))))
+           (when-let [field (get (:deftype-fields ctx) (symbol (subs n 2)))]
+             (let [m (meta field)]
+               (when (or (:volatile-mutable m) (:unsynchronized-mutable m))
+                 field))))))))
 
 (defn analyze-set! [ctx [_ obj v :as expr]]
   (let [#?@(:clj [field (mutable-field-target ctx obj)])]
