@@ -14,7 +14,7 @@ SCI is used in [babashka](https://github.com/babashka/babashka),
 
 ### Enhancements / fixes
 
-- Fall back to the runtime class for interop if the type hint class lacks the member, e.g. `(.getMessage ^Object e)`
+- Fall back to the runtime class for interop if the hinted class lacks the member, e.g. `(.getMessage ^Object e)`
 - Allow `deftype`, `defrecord` and `reify` to implement `clojure.lang.IRef` on the JVM, for `add-watch`, `remove-watch`, `set-validator!` and `get-validator`
 - Add `set-validator!` and `get-validator` on the JVM and in CLJS
 - Throw `ClassCastException` when calling a `deftype` or `defrecord` without `IFn` on the JVM, instead of a `NullPointerException`

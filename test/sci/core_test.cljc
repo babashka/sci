@@ -417,7 +417,7 @@
 
 #?(:cljd nil
    :clj
-   (deftest type-hint-let-pops-after-nest-test
+   (deftest type-hint-fallback-after-nested-let-test
      (is (= 2 (sci/eval-string "
 (defn- nested-hint [^Number n]
   (let [^BigDecimal n (BigDecimal. -123)]
