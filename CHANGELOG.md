@@ -14,6 +14,8 @@ SCI is used in [babashka](https://github.com/babashka/babashka),
 
 ### Enhancements / fixes
 
+- Allow `deftype`, `defrecord` and `reify` to implement `clojure.lang.IRef` on the JVM, for `add-watch`, `remove-watch`, `set-validator!` and `get-validator`
+- Add `set-validator!` and `get-validator` on the JVM
 - Throw `ClassCastException` when calling a `deftype` or `defrecord` without `IFn` on the JVM, instead of a `NullPointerException`
 - Allow `(set! (.-x this) v)` on a mutable `deftype` field on the JVM
 - Call the new value of a mutable `deftype` field after `set!`, such as `(set! f inc) (f 1)` in a method

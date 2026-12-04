@@ -931,6 +931,12 @@
       'IAtom2 core-protocols/iatom2-protocol
       'resetVals core-protocols/resetVals
       'swapVals core-protocols/swapVals
+      'IRef core-protocols/iref-protocol
+      'addWatch core-protocols/addWatch
+      'removeWatch core-protocols/removeWatch
+      'getWatches core-protocols/getWatches
+      'setValidator core-protocols/setValidator
+      'getValidator core-protocols/getValidator
       'IFn core-protocols/ifn-protocol
       'invoke (new-var 'invoke types/sci-invoke)
       'applyTo (new-var 'applyTo types/sci-apply-to)}))
@@ -1013,6 +1019,11 @@
      core-protocols/compareAndSet :clojure.lang/compareAndSet
      core-protocols/swapVals :clojure.lang/swapVals
      core-protocols/resetVals :clojure.lang/resetVals
+     core-protocols/addWatch :clojure.lang/addWatch
+     core-protocols/removeWatch :clojure.lang/removeWatch
+     core-protocols/getWatches :clojure.lang/getWatches
+     core-protocols/setValidator :clojure.lang/setValidator
+     core-protocols/getValidator :clojure.lang/getValidator
      core-protocols/inst-ms* :clojure.core/inst-ms*
      types/sci-invoke :clojure.lang/invoke
      types/sci-apply-to :clojure.lang/applyTo
@@ -1619,8 +1630,12 @@
      '->> (macrofy '->> ->>*)
      'as-> (macrofy 'as-> as->*)
      'comment (macrofy 'comment comment*)
-     'add-watch (copy-core-var add-watch)
-     'remove-watch (copy-core-var remove-watch)
+     'add-watch #?(:clj (copy-var core-protocols/add-watch* clojure-core-ns {:name 'add-watch})
+                   :default (copy-core-var add-watch))
+     'remove-watch #?(:clj (copy-var core-protocols/remove-watch* clojure-core-ns {:name 'remove-watch})
+                      :default (copy-core-var remove-watch))
+     #?@(:clj ['set-validator! (copy-var core-protocols/set-validator!* clojure-core-ns {:name 'set-validator!})
+               'get-validator (copy-var core-protocols/get-validator* clojure-core-ns {:name 'get-validator})])
      'aclone (copy-core-var aclone)
      'aget (copy-core-var aget)
      'alias (copy-var sci-alias clojure-core-ns {:name 'alias})
