@@ -622,6 +622,17 @@
        (is (true? (sci/eval-string
                    "(let [^java.util.function.Predicate p even?, q p] (.test q 42))"
                    {:classes {'java.util.function.Predicate java.util.function.Predicate}}))))
+     (testing "a set as Predicate throws ClassCastException"
+       (is (= :cce (sci/eval-string
+                    "(let [l (java.util.ArrayList. [1 2 3])]
+                       (try (.removeIf l #{1 2}) (catch ClassCastException _ :cce)))"
+                    {:classes {'java.util.ArrayList java.util.ArrayList
+                               'ClassCastException ClassCastException}}))))
+     (testing "a fn returning a boolean as Predicate removes the matches"
+       (is (= [3] (sci/eval-string
+                   "(let [l (java.util.ArrayList. [1 2 3])]
+                      (.removeIf l #(boolean (#{1 2} %))) (vec l))"
+                   {:classes {'java.util.ArrayList java.util.ArrayList}}))))
      (testing "tag inference: Runnable vs Callable"
        (is (nil? (sci/eval-string
                   "(let [^java.lang.Runnable f (fn [] 42), g f] (.run g))"

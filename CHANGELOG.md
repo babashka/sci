@@ -14,6 +14,7 @@ SCI is used in [babashka](https://github.com/babashka/babashka),
 
 ### Enhancements / fixes
 
+- Throw `ClassCastException` if a fn passed as a functional interface with a `boolean` method returns a non-boolean, e.g. `(.removeIf coll #{1 2})` ([CLJ-2997](https://clojure.atlassian.net/browse/CLJ-2997))
 - Fall back to the runtime class for interop if the hinted class lacks the member, e.g. `(.getMessage ^Object e)`
 - Allow `deftype`, `defrecord` and `reify` to implement `clojure.lang.IRef` on the JVM, for `add-watch`, `remove-watch`, `set-validator!` and `get-validator`
 - Add `set-validator!` and `get-validator` on the JVM and in CLJS
