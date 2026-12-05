@@ -1761,11 +1761,28 @@
                                 'cljs.core/== 'cljs.core/==
                                 'cljs.core/= 'cljs.core/=
                                 'cljs.core/get 'cljs.core/get}))
+          long-ops '#{clojure.lang.Numbers/inc clojure.lang.Numbers/dec
+                      clojure.lang.Numbers/unchecked_inc clojure.lang.Numbers/unchecked_dec
+                      clojure.lang.Numbers/isZero clojure.lang.Numbers/isPos clojure.lang.Numbers/isNeg
+                      clojure.lang.Numbers/add clojure.lang.Numbers/minus clojure.lang.Numbers/multiply
+                      clojure.lang.Numbers/unchecked_add clojure.lang.Numbers/unchecked_minus
+                      clojure.lang.Numbers/unchecked_multiply
+                      clojure.lang.Numbers/lt clojure.lang.Numbers/gt
+                      clojure.lang.Numbers/lte clojure.lang.Numbers/gte
+                      clojure.lang.Numbers/equiv clojure.lang.Util/equiv}
+          long-call (fn [static-sym i arg-fn]
+                      (let [vs (map (fn [j] (symbol (str "v" j))) (range i))]
+                        `(let [~@(mapcat (fn [v j] [v (arg-fn j)]) vs (range i))]
+                           (if (and ~@(map (fn [v] `(instance? Long ~v)) vs))
+                             (~static-sym ~@(map (fn [v] `(.longValue ~(with-meta v {:tag 'java.lang.Long}))) vs))
+                             (~static-sym ~@vs)))))
           gen-specs (fn [spec-fns i arg-fn]
                       (mapcat (fn [[f-sym static-sym]]
                                 [f-sym
                                  `(sci.impl.types/->Node
-                                   (try (~static-sym ~@(map arg-fn (range i)))
+                                   (try ~(if (contains? long-ops static-sym)
+                                           (long-call static-sym i arg-fn)
+                                           `(~static-sym ~@(map arg-fn (range i))))
                                         ~catch-clause)
                                    ~'stack)])
                               spec-fns))
