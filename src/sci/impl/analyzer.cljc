@@ -1762,8 +1762,7 @@
                                 'cljs.core/= 'cljs.core/=
                                 'cljs.core/get 'cljs.core/get}))
           long-call (fn [static-sym i arg-fn]
-                      (let [static-sym (with-meta static-sym nil)
-                            vs (map (fn [j] (symbol (str "v" j))) (range i))]
+                      (let [vs (map (fn [j] (symbol (str "v" j))) (range i))]
                         `(let [~@(mapcat (fn [v j] [v (arg-fn j)]) vs (range i))]
                            (if (and ~@(map (fn [v] `(instance? Long ~v)) vs))
                              (~static-sym ~@(map (fn [v] `(.longValue ~(with-meta v {:tag 'java.lang.Long}))) vs))
