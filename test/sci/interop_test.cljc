@@ -59,6 +59,12 @@
        (when-not tu/native?
          (is (= "clojure.core$int_QMARK_" (tu/eval* "(defn foo [^Object x] (.getClass x)) (.getName (foo int?))"
                                                     {:classes {'java.lang.Class Class}})))))
+     (testing "^Object hint reflects getMessage on the runtime class"
+       (is (= "y" (eval* "(let [^Object e (ex-info \"y\" {})] (.getMessage e))"))))
+     (testing "^Object call site calls size on ArrayList and then HashMap"
+       (when-not tu/native?
+         (is (= [2 1] (tu/eval* "(let [f (fn [^Object x] (.size x))] [(f (java.util.ArrayList. [1 2])) (f (java.util.HashMap. {:a 1}))])"
+                                {:classes {:allow :all 'java.util.ArrayList java.util.ArrayList 'java.util.HashMap java.util.HashMap}})))))
      (testing "resolve target class at analysis time"
        (is (= "message" (eval* "
 (ns foo (:import [clojure.lang ExceptionInfo]))
