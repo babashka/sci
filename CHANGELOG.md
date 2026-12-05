@@ -28,6 +28,7 @@ SCI is used in [babashka](https://github.com/babashka/babashka),
 - Throw "Can only recur from tail position" for `recur` in an `if` test, such as `(if (recur 1) 1 2)`
 - Fix `lazy-seq` in a recurring `loop` or fn reading the locals of a later iteration
 - Speed up map literals with non-constant keys or values (about 6x on the JVM)
+- Speed up arithmetic and comparisons on longs in a GraalVM native image (about 1.5x on arithmetic loops in babashka)
 - Throw "Can't have 2 overloads with same arity" for a fn with two fixed arities of the same count
 - Throw "Can't have fixed arity function with more params than variadic function" for `(fn ([a b] 1) ([a & r] 2))`
 - Speed up map, vector and set literals with non-constant elements in CLJS (map and vector about 4x)
