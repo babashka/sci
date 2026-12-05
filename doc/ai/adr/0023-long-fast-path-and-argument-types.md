@@ -1,7 +1,7 @@
 # ADR 0023: Long fast path in arithmetic call nodes, no Double path
 
-Status: Long path proposed on branch `long-fast-path`. Double path rejected.
-Integer path open. (2026-12-05)
+Status: Long path accepted. Double path rejected. Integer path open.
+(2026-12-05)
 
 ## Context
 
