@@ -1219,12 +1219,26 @@
            (eval* "((fn foo [x] (if (= 72 x) x (foo (inc x)))) 0)")))))
 
 (deftest new-var-qualified-symbol-test
-  (let [v (sci/new-var 'foo/bar 1)]
+  (let [v (sci/new-var 'foo/bar 1)
+        opts {:namespaces {'foo {'bar v}}}]
     (testing "a var made from a qualified symbol prints with its namespace"
-      (is (= "#'foo/bar" (str v))))
+      (is (= "#'foo/bar" (str v)))
+      (is (= "#'foo/bar" (sci/eval-string "(pr-str #'foo/bar)" opts))))
     (testing "syntax-quote qualifies a var made from a qualified symbol"
-      (is (= 'foo/bar (sci/eval-string "(ns foo) `bar"
-                                       {:namespaces {'foo {'bar v}}}))))))
+      (is (= 'foo/bar (sci/eval-string "(ns foo) `bar" opts)))
+      (is (= 'foo/bar (sci/eval-string "(require '[foo :refer [bar]]) `bar" opts))))
+    (testing "symbol returns the qualified symbol of a var made from a qualified symbol"
+      (is (= 'foo/bar (sci/eval-string "(symbol #'foo/bar)" opts))))
+    (testing ":deny [foo/bar] denies a var made from the symbol foo/bar"
+      (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :clj Exception :cljs js/Error)
+                            #"not allowed"
+                            (sci/eval-string "(require '[foo :as f]) f/bar"
+                                             (assoc opts :deny '[foo/bar]))))
+      (is (= 1 (sci/eval-string "(require '[foo :as f]) f/bar"
+                                (assoc opts :deny '[bar])))))
+    (testing "new-dynamic-var and new-macro-var keep the namespace of a qualified symbol"
+      (is (= "#'foo/dyn" (str (sci/new-dynamic-var 'foo/dyn 1))))
+      (is (= "#'foo/mac" (str (sci/new-macro-var 'foo/mac (fn [_ _] 1))))))))
 
 (deftest syntax-errors
   (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :clj Exception :cljs js/Error) #"simple symbol"

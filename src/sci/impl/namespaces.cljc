@@ -884,12 +884,8 @@
   on strings, keywords, and vars."
   ([name]
    ;; (prn :name name (type name))
-   (if (sci.impl.utils/var? name) (let [m (meta name)
-                                        ns (:ns m)
-                                        nm (:name m)]
-                                    (when (and ns nm)
-                                      (symbol (str (types/getName ns))
-                                              (str (clojure.core/name nm)))))
+   (if (sci.impl.utils/var? name) (let [sym (vars/toSymbol name)]
+                                    (when (namespace sym) sym))
        (symbol name)))
   ([ns name] (symbol ns name)))
 
