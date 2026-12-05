@@ -1799,11 +1799,18 @@
                                               ~#?(:cljd arg-sym
                                                   :default
                                                   (macros/? :clj `(.x ~(with-meta arg-sym {:tag 'sci.impl.types.ConstantNode}))
-                                                            :cljs arg-sym)))]))
+                                                            :cljs arg-sym)))
+                                           (symbol (str "bi" j))
+                                           #?(:cljd (symbol (str "rv" j))
+                                              :default
+                                              (macros/? :clj `(int (if ~(symbol (str "bnd" j))
+                                                                     ~(idx-expr arg-sym)
+                                                                     0))
+                                                        :cljs (symbol (str "rv" j))))]))
                                       (range i))))
           bc-arg-expr (fn [j]
                         `(if ~(symbol (str "bnd" j))
-                           (aget ~(with-meta 'bindings #?(:cljd {:tag 'List} :default {:tag 'objects})) ~(symbol (str "rv" j)))
+                           (aget ~(with-meta 'bindings #?(:cljd {:tag 'List} :default {:tag 'objects})) ~(symbol (str "bi" j)))
                            ~(symbol (str "rv" j))))
           gen-fused-node (fn [i specs]
                            (let [bidx-binds (vec (mapcat (fn [j]
