@@ -87,7 +87,6 @@
      [ret ^Class target-type]
      (if (.isPrimitive target-type)
        (case (.getName target-type)
-         "boolean" (RT/booleanCast ret)
          "long"    (RT/longCast ret)
          "double"  (RT/doubleCast ret)
          "int"     (RT/intCast ret)
