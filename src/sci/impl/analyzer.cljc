@@ -1710,13 +1710,13 @@
           spec-fns-1 #?(:cljd nil
                         :default
                         (macros/? :clj
-                               {'clojure.core/inc 'clojure.lang.Numbers/inc
-                                'clojure.core/dec 'clojure.lang.Numbers/dec
-                                'clojure.core/unchecked-inc 'clojure.lang.Numbers/unchecked_inc
-                                'clojure.core/unchecked-dec 'clojure.lang.Numbers/unchecked_dec
-                                'clojure.core/zero? 'clojure.lang.Numbers/isZero
-                                'clojure.core/pos? 'clojure.lang.Numbers/isPos
-                                'clojure.core/neg? 'clojure.lang.Numbers/isNeg
+                               {'clojure.core/inc '^:long clojure.lang.Numbers/inc
+                                'clojure.core/dec '^:long clojure.lang.Numbers/dec
+                                'clojure.core/unchecked-inc '^:long clojure.lang.Numbers/unchecked_inc
+                                'clojure.core/unchecked-dec '^:long clojure.lang.Numbers/unchecked_dec
+                                'clojure.core/zero? '^:long clojure.lang.Numbers/isZero
+                                'clojure.core/pos? '^:long clojure.lang.Numbers/isPos
+                                'clojure.core/neg? '^:long clojure.lang.Numbers/isNeg
                                 'clojure.core/nil? 'nil?
                                 'clojure.core/not 'not}
                                :cljs
@@ -1732,19 +1732,19 @@
           spec-fns-2 #?(:cljd nil
                         :default
                         (macros/? :clj
-                               {'clojure.core/+ 'clojure.lang.Numbers/add
-                                'clojure.core/- 'clojure.lang.Numbers/minus
-                                'clojure.core/* 'clojure.lang.Numbers/multiply
-                                'clojure.core/unchecked-add 'clojure.lang.Numbers/unchecked_add
-                                'clojure.core/unchecked-subtract 'clojure.lang.Numbers/unchecked_minus
-                                'clojure.core/unchecked-multiply 'clojure.lang.Numbers/unchecked_multiply
+                               {'clojure.core/+ '^:long clojure.lang.Numbers/add
+                                'clojure.core/- '^:long clojure.lang.Numbers/minus
+                                'clojure.core/* '^:long clojure.lang.Numbers/multiply
+                                'clojure.core/unchecked-add '^:long clojure.lang.Numbers/unchecked_add
+                                'clojure.core/unchecked-subtract '^:long clojure.lang.Numbers/unchecked_minus
+                                'clojure.core/unchecked-multiply '^:long clojure.lang.Numbers/unchecked_multiply
                                 'clojure.core/rem 'clojure.lang.Numbers/remainder
-                                'clojure.core/< 'clojure.lang.Numbers/lt
-                                'clojure.core/> 'clojure.lang.Numbers/gt
-                                'clojure.core/<= 'clojure.lang.Numbers/lte
-                                'clojure.core/>= 'clojure.lang.Numbers/gte
-                                'clojure.core/== 'clojure.lang.Numbers/equiv
-                                'clojure.core/= 'clojure.lang.Util/equiv
+                                'clojure.core/< '^:long clojure.lang.Numbers/lt
+                                'clojure.core/> '^:long clojure.lang.Numbers/gt
+                                'clojure.core/<= '^:long clojure.lang.Numbers/lte
+                                'clojure.core/>= '^:long clojure.lang.Numbers/gte
+                                'clojure.core/== '^:long clojure.lang.Numbers/equiv
+                                'clojure.core/= '^:long clojure.lang.Util/equiv
                                 'clojure.core/get 'clojure.lang.RT/get}
                                :cljs
                                {'cljs.core/+ 'cljs.core/+
@@ -1761,17 +1761,9 @@
                                 'cljs.core/== 'cljs.core/==
                                 'cljs.core/= 'cljs.core/=
                                 'cljs.core/get 'cljs.core/get}))
-          long-ops '#{clojure.lang.Numbers/inc clojure.lang.Numbers/dec
-                      clojure.lang.Numbers/unchecked_inc clojure.lang.Numbers/unchecked_dec
-                      clojure.lang.Numbers/isZero clojure.lang.Numbers/isPos clojure.lang.Numbers/isNeg
-                      clojure.lang.Numbers/add clojure.lang.Numbers/minus clojure.lang.Numbers/multiply
-                      clojure.lang.Numbers/unchecked_add clojure.lang.Numbers/unchecked_minus
-                      clojure.lang.Numbers/unchecked_multiply
-                      clojure.lang.Numbers/lt clojure.lang.Numbers/gt
-                      clojure.lang.Numbers/lte clojure.lang.Numbers/gte
-                      clojure.lang.Numbers/equiv clojure.lang.Util/equiv}
           long-call (fn [static-sym i arg-fn]
-                      (let [vs (map (fn [j] (symbol (str "v" j))) (range i))]
+                      (let [static-sym (with-meta static-sym nil)
+                            vs (map (fn [j] (symbol (str "v" j))) (range i))]
                         `(let [~@(mapcat (fn [v j] [v (arg-fn j)]) vs (range i))]
                            (if (and ~@(map (fn [v] `(instance? Long ~v)) vs))
                              (~static-sym ~@(map (fn [v] `(.longValue ~(with-meta v {:tag 'java.lang.Long}))) vs))
@@ -1780,7 +1772,7 @@
                       (mapcat (fn [[f-sym static-sym]]
                                 [f-sym
                                  `(sci.impl.types/->Node
-                                   (try ~(if (contains? long-ops static-sym)
+                                   (try ~(if (:long (meta static-sym))
                                            (long-call static-sym i arg-fn)
                                            `(~static-sym ~@(map arg-fn (range i))))
                                         ~catch-clause)
