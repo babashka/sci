@@ -14,12 +14,23 @@ SCI is used in [babashka](https://github.com/babashka/babashka),
 
 ### Enhancements / fixes
 
-- Fix a var made by `sci/new-var` from a qualified symbol losing its namespace in syntax-quote and printing
+- Fix a var made by `sci/new-var` from a qualified symbol losing its namespace in syntax-quote, printing, `symbol` and `:deny`, a regression since 0.3.5
+- Fall back to the runtime class for interop if the hinted class lacks the member, e.g. `(.getMessage ^Object e)`
+- Allow `deftype`, `defrecord` and `reify` to implement `clojure.lang.IRef` on the JVM, for `add-watch`, `remove-watch`, `set-validator!` and `get-validator`
+- Add `set-validator!` and `get-validator` on the JVM and in CLJS
+- Throw `ClassCastException` when calling a `deftype` or `defrecord` without `IFn` on the JVM, instead of a `NullPointerException`
+- Allow `(set! (.-x this) v)` on a mutable `deftype` field on the JVM
+- Call the new value of a mutable `deftype` field after `set!`, such as `(set! f inc) (f 1)` in a method
+- Allow `deftype` to implement `clojure.lang.IFn` on the JVM, such as `(deftype Foo [] clojure.lang.IFn (invoke [_ x] x))`
 - Allow a type hint that names a host interface SCI implements as a protocol, such as `^clojure.lang.IDeref`
+- Throw "Can only recur from tail position" for `recur` in a call argument or in function position, such as `(inc (recur 1))`
 - Fix [#1146](https://github.com/babashka/sci/pull/1146): `recur` in a `reify`, `deftype` or `defrecord` method takes the parameters after `this`
 - Fix [#1145](https://github.com/babashka/sci/issues/1145): `recur` in `lazy-seq` takes no args and reruns the body
+- Throw "Can only recur from tail position" for `recur` in an `if` test, such as `(if (recur 1) 1 2)`
 - Fix `lazy-seq` in a recurring `loop` or fn reading the locals of a later iteration
 - Speed up map literals with non-constant keys or values (about 6x on the JVM)
+- Throw "Can't have 2 overloads with same arity" for a fn with two fixed arities of the same count
+- Throw "Can't have fixed arity function with more params than variadic function" for `(fn ([a b] 1) ([a & r] 2))`
 - Speed up map, vector and set literals with non-constant elements in CLJS (map and vector about 4x)
 - Speed up `swap!` and `swap-vals!` with extra args (about 3.5x on the JVM)
 - Fix `swap!` and `swap-vals!` with 3 or more extra args on a `deftype`, `defrecord` or `reify` of `IAtom` or `IAtom2`

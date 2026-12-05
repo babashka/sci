@@ -233,6 +233,25 @@
   #?(:cljs
      (testing "external set! on a mutable field, sandboxed"
        (is (= 43 (tu/eval* "(deftype Foo [a ^:mutable b]) (def x (->Foo 1 2)) (set! (.-b x) 43) (.-b x)" {})))))
+  #?(:clj
+     (testing "set! on (.-x this) assigns a mutable field in a method"
+       (is (= [2 2] (tu/eval* "(defprotocol IBump (bump [_])) (deftype Foo [^:volatile-mutable x] IBump (bump [this] [(set! (.-x this) (inc x)) x])) (bump (->Foo 1))" {})))))
+  #?(:clj
+     (testing "set! on (.-x target) evaluates the target before the value"
+       (is (= [:target :val] (tu/eval* "(defprotocol P (m [_])) (deftype Foo [^:volatile-mutable x] P (m [this] (let [log (atom [])] (set! (.-x (do (swap! log conj :target) this)) (do (swap! log conj :val) 1)) @log))) (m (->Foo 0))" {})))))
+  #?(:clj
+     (testing "set! on (.-x o) assigns a mutable field of another instance of the same type"
+       (is (= "99" (tu/eval* "(defprotocol P (m [_ o])) (deftype Foo [^:volatile-mutable x] P (m [_ o] (set! (.-x o) 99)) Object (toString [_] (str x))) (let [o (->Foo 1)] (m (->Foo 0) o) (str o))" {})))))
+  #?(:clj
+     (testing "set! on (.-x o) throws for o of another type"
+       (doseq [o ["(->Bar 1)" "(->Baz 1)" "\"s\"" "nil"]]
+         (is (thrown-with-msg? Exception #"Invalid assignment target"
+                               (tu/eval* (str "(defprotocol P (m [_ o])) (deftype Bar [x]) (deftype Baz [y]) (deftype Foo [^:volatile-mutable x] P (m [_ o] (set! (.-x o) 99))) (m (->Foo 0) " o ")") {}))
+             o))))
+  #?(:clj
+     (testing "set! on (.-y this) throws for an immutable field"
+       (is (thrown-with-msg? Exception #"Invalid assignment target"
+                             (tu/eval* "(defprotocol IBump (bump [_])) (deftype Foo [y] IBump (bump [this] (set! (.-y this) 1))) (bump (->Foo 1))" {})))))
   (is
    (= 10
       (tu/eval* (str/replace "(defprotocol IFoo (setField [_]) (getField [_])) (deftype Foo [^:volatile-mutable a] IFoo (setField [_] (set! a 10)) (getField [_] a)) (getField (doto (->Foo nil) (setField)))"
@@ -263,11 +282,16 @@
                                                      :clj "^:volatile-mutable"
                                                                 :cljs "^:mutable"))
                            {}))))
-  (testing "TODO fix"
-    #_(is (= 2 (sci/eval-string (str/replace "(defprotocol GetX (getX [_])) (deftype Foo [^:volatile-mutable x y] GetX (getX [_] (set! x inc) (x 1))) (getX (->Foo identity 0))"
+  (testing "calling a mutable field after set! calls the new value"
+    (is (= 2 (sci/eval-string (str/replace "(defprotocol GetX (getX [_])) (deftype Foo [^:volatile-mutable x y] GetX (getX [_] (set! x inc) (x 1))) (getX (->Foo identity 0))"
                                              "^:volatile-mutable" #?(:cljd "^:volatile-mutable"
                                                      :clj "^:volatile-mutable"
                                                                      :cljs "^:mutable"))))))
+  (testing "a let local shadows a mutable field in call position"
+    (is (= 0 (sci/eval-string (str/replace "(defprotocol GetX (getX [_])) (deftype Foo [^:volatile-mutable x y] GetX (getX [_] (let [x dec] (x 1)))) (getX (->Foo inc 0))"
+                                           "^:volatile-mutable" #?(:cljd "^:volatile-mutable"
+                                                                   :clj "^:volatile-mutable"
+                                                                   :cljs "^:mutable"))))))
 
   #?(:clj
      (is (re-find #"#object\[user.Foo" (sci/with-out-str (sci/eval-string "(deftype Foo []) (prn (->Foo))" {:namespaces {'clojure.core {'print-method print-method}} :classes {:allow :all}})))))
@@ -666,6 +690,19 @@
            (sci/eval-string "
 (defrecord Plain [x])
 (ifn? (->Plain 1))" opts))))
+    (testing "ifn? is false for deftypes without IFn"
+      (is (false? (sci/eval-string "(deftype Plain [x]) (ifn? (->Plain 1))" opts))))
+    #?(:clj
+       (testing "calling a deftype or record without IFn throws ClassCastException"
+         (is (= (repeat 3 ["class java.lang.ClassCastException" "class user.Plain cannot be cast to class clojure.lang.IFn"])
+                (sci/eval-string "
+(deftype Plain [x])
+(defn err [f] (try (f) (catch Exception e [(str (type e)) (ex-message e)])))
+[(err #((->Plain 1) 1)) (err #(apply (->Plain 1) [1])) (err #((->Plain 1)))]" opts)))
+         (is (= ["class java.lang.ClassCastException" "class user.PlainRec cannot be cast to class clojure.lang.IFn"]
+                (sci/eval-string "
+(defrecord PlainRec [x])
+(try ((->PlainRec 1) 1) (catch Exception e [(str (type e)) (ex-message e)]))" opts)))))
     #?(:clj
        (testing "defrecord with IFn via class resolution (as in babashka)"
          (is (= 3
@@ -683,6 +720,16 @@
   clojure.lang.IFn
   (applyTo [_ xs] 3))
 (apply (->Dude) [])"
+                                 {:classes {'clojure.lang.IFn clojure.lang.IFn}})))))
+    #?(:clj
+       (testing "deftype with IFn via class resolution invokes and applies"
+         (is (= [2 3]
+                (sci/eval-string "
+(deftype Dude [x]
+  clojure.lang.IFn
+  (invoke [_ y] (+ x y))
+  (applyTo [_ xs] (apply + x xs)))
+[((->Dude 1) 1) (apply (->Dude 1) [2])]"
                                  {:classes {'clojure.lang.IFn clojure.lang.IFn}})))))))
 
 #?(:cljs

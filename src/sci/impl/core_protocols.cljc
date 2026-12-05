@@ -3,7 +3,7 @@
   (:refer-clojure :exclude [deref -deref -swap! -reset! inst-ms inst-ms*])
   (:require
    [sci.impl.deftype]
-   #?@(:cljs [] :default [[sci.impl.multimethods :as mm]])
+   #?(:cljd [sci.impl.multimethods :as mm])
    #?(:cljs [sci.impl.copy-vars :as copy-vars])
    [sci.impl.records]
    [sci.impl.types :as types]
@@ -342,6 +342,72 @@
 
 ;;;; end IAtom
 
+;;;; IRef
+
+#?(:clj (defmulti addWatch types/type-method-dispatch))
+#?(:clj (defmulti removeWatch types/type-method-dispatch))
+#?(:clj (defmulti getWatches types/type-method-dispatch))
+#?(:clj (defmulti setValidator types/type-method-dispatch))
+#?(:clj (defmulti getValidator types/type-method-dispatch))
+
+#?(:clj
+   (do
+     (defmethod addWatch :sci.impl.protocols/reified [ref k f]
+       ((get (types/getMethods ref) 'addWatch) ref k f))
+     (defmethod removeWatch :sci.impl.protocols/reified [ref k]
+       ((get (types/getMethods ref) 'removeWatch) ref k))
+     (defmethod getWatches :sci.impl.protocols/reified [ref]
+       ((get (types/getMethods ref) 'getWatches) ref))
+     (defmethod setValidator :sci.impl.protocols/reified [ref f]
+       ((get (types/getMethods ref) 'setValidator) ref f))
+     (defmethod getValidator :sci.impl.protocols/reified [ref]
+       ((get (types/getMethods ref) 'getValidator) ref))
+     (defmethod addWatch :default [ref k f]
+       (.addWatch ^clojure.lang.IRef ref k f))
+     (defmethod removeWatch :default [ref k]
+       (.removeWatch ^clojure.lang.IRef ref k))
+     (defmethod getWatches :default [ref]
+       (.getWatches ^clojure.lang.IRef ref))
+     (defmethod setValidator :default [ref f]
+       (.setValidator ^clojure.lang.IRef ref f))
+     (defmethod getValidator :default [ref]
+       (.getValidator ^clojure.lang.IRef ref))))
+
+#?(:clj
+   (defn add-watch* [ref k f]
+     (if (instance? clojure.lang.IRef ref)
+       (clojure.core/add-watch ref k f)
+       (addWatch ref k f))))
+
+#?(:clj
+   (defn remove-watch* [ref k]
+     (if (instance? clojure.lang.IRef ref)
+       (clojure.core/remove-watch ref k)
+       (removeWatch ref k))))
+
+#?(:clj
+   (defn set-validator!* [ref f]
+     (if (instance? clojure.lang.IRef ref)
+       (clojure.core/set-validator! ref f)
+       (do (setValidator ref f) nil))))
+
+#?(:clj
+   (defn get-validator* [ref]
+     (if (instance? clojure.lang.IRef ref)
+       (clojure.core/get-validator ref)
+       (getValidator ref))))
+
+#?(:clj
+   (def iref-protocol
+     (utils/new-var
+      'clojure.lang.IRef
+      {:class clojure.lang.IRef
+       :methods #{addWatch removeWatch getWatches setValidator getValidator}
+       :ns clj-lang-ns}
+      {:ns clj-lang-ns})))
+
+;;;; end IRef
+
 ;;;; IPrintWithWriter (CLJS only)
 
 #?(:cljs
@@ -390,7 +456,7 @@
        :cljs (cljs.core/implements? types/SciTypeInstance x))
     ;; cljd has no get-method, query the SciMultiFn method-table directly
     #?(:cljd (boolean (mm/get-method-impl types/sci-invoke (types/type-impl x)))
-       :clj (boolean (mm/get-method-impl types/sci-invoke (types/type-impl x)))
+       :clj (contains? (meta (types/-get-type x)) :clojure.lang/invoke)
        :cljs (boolean (get-method types/sci-invoke (types/type-impl x))))
     #?@(:cljd [(instance? types/Reified x)
                (boolean (get (types/getMethods x) '-invoke))]

@@ -158,6 +158,12 @@
 #?(:cljd (def sci-invoke (mm/->SciMultiFn 'sci-invoke (fn [x & _] (type-impl x)) :default (atom {})))
    :clj (defmulti sci-invoke type-method-dispatch)
    :cljs (defmulti sci-invoke (fn [x & _] (type-impl x))))
+#?(:cljd nil :clj (defmethod sci-invoke :default [x & _]
+                    (throw (ClassCastException.
+                            (str "class " (if (instance? sci.impl.types.SciTypeInstance x)
+                                            (-get-type x)
+                                            (some-> x class .getName))
+                                 " cannot be cast to class clojure.lang.IFn")))))
 #?(:cljd nil :clj (defmulti sci-apply-to type-method-dispatch))
 #?(:cljd nil :clj (defmethod sci-apply-to :default [x args]
                     (apply sci-invoke x args)))

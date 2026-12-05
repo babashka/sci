@@ -26,6 +26,15 @@ jobs:
           distribution: 'adopt-hotspot'
           java-version: '11'
 
+      - name: Cache clojure dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.gitlibs
+          key: ${{ github.job }}-${{ runner.os }}-cljdeps-${{ hashFiles('deps.edn', 'bb.edn', 'project.clj') }}
+          restore-keys: ${{ github.job }}-${{ runner.os }}-cljdeps-
+
       - name: Run JVM tests
         run: bb test:jvm
 
@@ -52,6 +61,15 @@ jobs:
         with:
           distribution: 'adopt-hotspot'
           java-version: '11'
+
+      - name: Cache clojure dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.gitlibs
+          key: ${{ github.job }}-${{ runner.os }}-cljdeps-${{ hashFiles('deps.edn', 'bb.edn', 'project.clj', 'shadow-cljs.edn') }}
+          restore-keys: ${{ github.job }}-${{ runner.os }}-cljdeps-
 
       - name: Run node tests
         run: bb test:node
@@ -82,6 +100,15 @@ jobs:
           components: 'native-image'
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Cache clojure dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.gitlibs
+          key: ${{ github.job }}-${{ runner.os }}-cljdeps-${{ hashFiles('deps.edn', 'bb.edn', 'project.clj') }}
+          restore-keys: ${{ github.job }}-${{ runner.os }}-cljdeps-
+
       - name: Run node tests
         run: bb test:native
 
@@ -101,6 +128,15 @@ jobs:
 
       - name: Install planck
         run: HOMEBREW_NO_AUTO_UPDATE=1 brew install planck
+
+      - name: Cache clojure dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.gitlibs
+          key: ${{ github.job }}-${{ runner.os }}-cljdeps-${{ hashFiles('deps.edn', 'bb.edn', 'project.clj') }}
+          restore-keys: ${{ github.job }}-${{ runner.os }}-cljdeps-
 
       - name: Run self-hosted tests
         run: bb test:self-hosted

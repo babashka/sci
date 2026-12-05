@@ -38,14 +38,16 @@
 (defn with-recur-target [ctx v]
   (assoc ctx :recur-target v))
 
-(defn without-recur-target
-  ([ctx]
-   (assoc ctx :recur-target false))
-  ([ctx reason]
-   (assoc ctx :recur-target false :no-recur-reason reason)))
-
 (defn recur-target? [ctx]
   (:recur-target ctx))
+
+(defn without-recur-target
+  ([ctx]
+   (if (recur-target? ctx)
+     (assoc ctx :recur-target false)
+     ctx))
+  ([ctx reason]
+   (assoc ctx :recur-target false :no-recur-reason reason)))
 
 #?(:cljd nil :clj (set! *warn-on-reflection* true))
 
@@ -319,6 +321,9 @@
 (defn analyze-children [ctx children]
   (mapv #(analyze ctx %) children))
 
+(defn analyze-args [ctx args]
+  (analyze-children (without-recur-target ctx) args))
+
 (defrecord FnBody [params body fixed-arity var-arg-name self-ref-idx iden->invoke-idx])
 
 (declare update-parents)
@@ -473,7 +478,7 @@
         ctx (assoc ctx :outer-idens bound-idens)
         closure-bindings (:closure-bindings ctx)
         analyzed-bodies (reduce
-                         (fn [{:keys [:max-fixed :min-varargs] :as acc} body]
+                         (fn [{:keys [max-fixed min-varargs fixed-arities] :as acc} body]
                            (let [orig-body body
                                  arglist (first body)
                                  body (expand-fn-args+body ctx body macro? fn-name fn-id async?)
@@ -483,19 +488,23 @@
                                  new-min-varargs (when var-arg-name fixed-arity)]
                              (when (and var-arg-name min-varargs)
                                (throw-error-with-location "Can't have more than 1 variadic overload" fn-expr))
-                             (when (and (not var-arg-name) min-varargs (> fixed-arity min-varargs))
-                               (throw-error-with-location
-                                "Can't have fixed arity function with more params than variadic function" fn-expr))
+                             (when (and (not var-arg-name) (contains? fixed-arities fixed-arity))
+                               (throw-error-with-location "Can't have 2 overloads with same arity" fn-expr))
                              (-> acc
-                                 (assoc :min-varargs new-min-varargs
-                                        :max-fixed (max fixed-arity
-                                                        max-fixed))
+                                 (assoc :min-varargs (or new-min-varargs min-varargs)
+                                        :max-fixed (if var-arg-name max-fixed (max fixed-arity max-fixed)))
+                                 (cond-> (not var-arg-name) (update :fixed-arities conj fixed-arity))
                                  (update :bodies conj (assoc body :orig orig-body))
                                  (update :arglists conj arglist))))
                          {:bodies []
                           :arglists []
-                          :min-var-args nil
+                          :fixed-arities #{}
+                          :min-varargs nil
                           :max-fixed -1} bodies)
+        _ (let [{:keys [min-varargs max-fixed]} analyzed-bodies]
+            (when (and min-varargs (> max-fixed min-varargs))
+              (throw-error-with-location
+               "Can't have fixed arity function with more params than variadic function" fn-expr)))
         cb-idens-by-arity (get-in @closure-bindings parents)
         ;; all let-bound idens + closed over idens
         cb-idens (apply merge (map :syms (vals cb-idens-by-arity)))
@@ -1011,12 +1020,11 @@
 (defn return-if
   [ctx expr]
   (let [exprs (rest expr)
-        children (analyze-children ctx exprs)
         stack (utils/stack-frame (meta expr) nil true)]
-    (case (count children)
+    (case (count exprs)
       (0 1) (throw-error-with-location "Too few arguments to if" expr)
-      2 (let [condition (nth children 0)
-              then (nth children 1)]
+      2 (let [condition (analyze (without-recur-target ctx) (first exprs))
+              then (analyze ctx (second exprs))]
           (if (const-node? condition)
             (when (const-node-val condition) then)
             (sci.impl.types/->Node
@@ -1024,9 +1032,9 @@
                (t/eval then ctx bindings))
              stack
              [:if condition then nil])))
-      3 (let [condition (nth children 0)
-              then (nth children 1)
-              else (nth children 2)]
+      3 (let [condition (analyze (without-recur-target ctx) (first exprs))
+              then (analyze ctx (second exprs))
+              else (analyze ctx (nth exprs 2))]
           (if (const-node? condition)
             (if (const-node-val condition) then else)
             (sci.impl.types/->Node
@@ -1579,60 +1587,84 @@
        (resolve/lookup (assoc ctx :bindings {}) var-name false nil true))
       (throw-error-with-location (str "Unable to resolve var: " var-name) expr)))
 
+#?(:clj
+   (defn- mutable-field-target [ctx obj]
+     (when (and (seq? obj) (= 2 (count obj)) (simple-symbol? (first obj)))
+       (let [n (name (first obj))]
+         (when (str/starts-with? n ".-")
+           (when-let [field (get (:deftype-fields ctx) (symbol (subs n 2)))]
+             (let [m (meta field)]
+               (when (or (:volatile-mutable m) (:unsynchronized-mutable m))
+                 field))))))))
+
 (defn analyze-set! [ctx [_ obj v :as expr]]
-  (cond
-    #?@(:cljs [(and (= 4 (count expr))
-                    (str/starts-with? (str v) "-"))
-               (let [obj (analyze ctx obj)
-                     ;; utils/munge-str, like the read path: dashes munge,
-                     ;; reserved words don't (issue 987)
-                     prop (utils/munge-str (subs (str v) 1))
-                     v (analyze ctx (nth expr 3))]
-                 (sci.impl.types/->Node
-                  (let [obj (t/eval obj ctx bindings)
-                        v (t/eval v ctx bindings)]
-                    ;; set! returns the assigned value, like CLJS
-                    (gobj/set obj prop v)
-                    v)
-                  nil
-                  (when (:unrestricted ctx)
-                    [:iset obj prop v])))])
-    (symbol? obj) ;; assume dynamic var
-    (let [sym obj
-          obj (resolve/resolve-symbol ctx obj)
-          v (analyze ctx v)]
-      (cond (utils/var? obj)
-            (sci.impl.types/->Node
-             (let [v (t/eval v ctx bindings)]
-               (t/setVal obj v))
-             nil)
-            (:mutable (meta obj))
-            (let [instance (resolve/resolve-symbol ctx '__sci_this)
-                  mutator (get (:local->mutator ctx) sym)]
+  (let [#?@(:clj [field (mutable-field-target ctx obj)])]
+    (cond
+      #?@(:clj [field
+                (let [mutator (get (:local->mutator ctx) field)
+                      sci-type (:deftype-type ctx)
+                      instance (analyze ctx (second obj))
+                      v (analyze ctx v)]
+                  (sci.impl.types/->Node
+                   (let [instance (t/eval instance ctx bindings)
+                         v (t/eval v ctx bindings)]
+                     (if (and (instance? sci.impl.types.SciTypeInstance instance)
+                              (identical? sci-type (sci.impl.types/-get-type instance)))
+                       (mutator instance v)
+                       (throw-error-with-location "Invalid assignment target" expr)))
+                   nil))])
+      #?@(:cljs [(and (= 4 (count expr))
+                      (str/starts-with? (str v) "-"))
+                 (let [obj (analyze ctx obj)
+                       ;; utils/munge-str, like the read path: dashes munge,
+                       ;; reserved words don't (issue 987)
+                       prop (utils/munge-str (subs (str v) 1))
+                       v (analyze ctx (nth expr 3))]
+                   (sci.impl.types/->Node
+                    (let [obj (t/eval obj ctx bindings)
+                          v (t/eval v ctx bindings)]
+                      ;; set! returns the assigned value, like CLJS
+                      (gobj/set obj prop v)
+                      v)
+                    nil
+                    (when (:unrestricted ctx)
+                      [:iset obj prop v])))])
+      (symbol? obj) ;; assume dynamic var
+      (let [sym obj
+            obj (resolve/resolve-symbol ctx obj)
+            v (analyze ctx v)]
+        (cond (utils/var? obj)
               (sci.impl.types/->Node
-               (let [v (t/eval v ctx bindings)
-                     instance (t/eval instance ctx bindings)]
-                 (mutator instance v))
-               nil))
-            :else (throw-error-with-location "Invalid assignment target" expr)))
-    #?@(:cljs [(seq? obj)
-               (let [obj (analyze ctx obj)
-                     v (analyze ctx v)
-                     info (meta obj)
-                     ;; munge like the read path, so the write lands on the
-                     ;; key (.-foo-bar o) reads (issue 987)
-                     k (utils/munge-str (subs (::method-name info) 1))
-                     obj (::instance-expr info)]
-                 (sci.impl.types/->Node
-                  (let [obj (t/eval obj ctx bindings)
-                        v (t/eval v ctx bindings)]
-                    ;; set! returns the assigned value, like CLJS
-                    (gobj/set obj k v)
-                    v)
-                  nil
-                  (when (:unrestricted ctx)
-                    [:iset obj k v])))])
-    :else (throw-error-with-location "Invalid assignment target" expr)))
+               (let [v (t/eval v ctx bindings)]
+                 (t/setVal obj v))
+               nil)
+              (:mutable (meta obj))
+              (let [instance (resolve/resolve-symbol ctx '__sci_this)
+                    mutator (get (:local->mutator ctx) sym)]
+                (sci.impl.types/->Node
+                 (let [v (t/eval v ctx bindings)
+                       instance (t/eval instance ctx bindings)]
+                   (mutator instance v))
+                 nil))
+              :else (throw-error-with-location "Invalid assignment target" expr)))
+      #?@(:cljs [(seq? obj)
+                 (let [obj (analyze ctx obj)
+                       v (analyze ctx v)
+                       info (meta obj)
+                       ;; munge like the read path, so the write lands on the
+                       ;; key (.-foo-bar o) reads (issue 987)
+                       k (utils/munge-str (subs (::method-name info) 1))
+                       obj (::instance-expr info)]
+                   (sci.impl.types/->Node
+                    (let [obj (t/eval obj ctx bindings)
+                          v (t/eval v ctx bindings)]
+                      ;; set! returns the assigned value, like CLJS
+                      (gobj/set obj k v)
+                      v)
+                    nil
+                    (when (:unrestricted ctx)
+                      [:iset obj k v])))])
+      :else (throw-error-with-location "Invalid assignment target" expr))))
 
 ;;;; End vars
 
@@ -2087,6 +2119,28 @@
              acc)))
        args)))
 
+(defn- return-computed-call [ctx expr f m]
+  (let [children (analyze-args ctx (rest expr))
+        stack (utils/stack-frame m nil)
+        node (return-call ctx
+                          expr
+                          f children stack
+                          #?(:cljd (fn [ctx bindings f]
+                                     (t/eval f ctx bindings))
+                             :cljs (if (utils/var? f)
+                                     (fn [ctx bindings f]
+                                       (t/eval @f ctx bindings))
+                                     (fn [ctx bindings f]
+                                       (t/eval f ctx bindings)))
+                             :clj (fn [ctx bindings f]
+                                    (t/eval f ctx bindings))))]
+    #?(:cljs (if (utils/var? f)
+               node
+               ;; computed callee, e.g. ((add 1) 2): the callee
+               ;; node compiles like any child expression
+               (t/attach-ast node [:call-node f children stack]))
+       :default node)))
+
 (defn analyze-call [ctx expr m top-level?]
   (with-top-level-loc top-level? m
     (try
@@ -2107,7 +2161,9 @@
                     eval? (and f-meta (:sci.impl/op f-meta))
                     fast-path (-> f-meta :sci.impl/fast-path)
                     f (or fast-path f)]
-                (cond (and f-meta (::static-access f-meta))
+                (cond (and f-meta (:mutable f-meta))
+                      (return-computed-call ctx expr f m)
+                      (and f-meta (::static-access f-meta))
                       #?(:cljs
                          (let [[class method-path] f
                                last-path (last method-path)
@@ -2122,7 +2178,7 @@
                                                   last-path]))
                                [class method-name] (try (lookup-fn)
                                                         (catch :default _ nil))
-                               children (analyze-children ctx (rest expr))
+                               children (analyze-args ctx (rest expr))
                                children (into-array children)]
                            (if class
                              ;; if class isn't found at analysis time, we
@@ -2173,7 +2229,7 @@
                            (analyze-dot ctx (with-meta (list* '. clazz meth (rest expr))
                                               (assoc m :class-expr class-expr)))))
                       #?@(:clj [(and f-meta (:sci.impl.analyzer/interop f-meta))
-                                (let [[obj & args] (analyze-children ctx (rest expr))
+                                (let [[obj & args] (analyze-args ctx (rest expr))
                                       meth (-> (second f)
                                                str
                                                (subs 1))
@@ -2264,7 +2320,7 @@
                           (let [rest-forms #?(:cljd (desugar-named-args (rest expr))
                                               :default (rest expr))]
                            (if-let [f (:sci.impl/inlined f-meta)]
-                            (let [children (analyze-children ctx rest-forms)
+                            (let [children (analyze-args ctx rest-forms)
                                   stack (utils/stack-frame m f-meta)
                                   node (return-call ctx
                                                     expr
@@ -2278,23 +2334,23 @@
                                 (return-binding-call ctx
                                                      expr
                                                      (:sci.impl/idx (meta f))
-                                                     f (analyze-children ctx rest-forms)
+                                                     f (analyze-args ctx rest-forms)
                                                      (utils/stack-frame m f-meta))
-                                (let [children (analyze-children ctx rest-forms)]
+                                (let [children (analyze-args ctx rest-forms)]
                                   (return-call ctx
                                                expr
                                                f children (utils/stack-frame m f-meta)
                                                nil)))
                               (let [self-ref? (:self-ref? ctx)]
                                 (if (and self-ref? (self-ref? f))
-                                  (let [children (analyze-children ctx rest-forms)]
+                                  (let [children (analyze-args ctx rest-forms)]
                                     (return-call ctx
                                                  expr
                                                  f children (utils/stack-frame m f-meta)
                                                  (fn [_ bindings _]
                                                    (deref
                                                     (eval/resolve-symbol bindings fsym)))))
-                                  (let [children (analyze-children ctx rest-forms)
+                                  (let [children (analyze-args ctx rest-forms)
                                         stack (utils/stack-frame m f-meta)
                                         node (return-call ctx
                                                           expr
@@ -2320,7 +2376,7 @@
               ;; jit compiles it as that call instead of escaping. Without an
               ;; ast one keyword lookup drops the whole enclosing fn out of
               ;; locals mode.
-              (let [children (analyze-children ctx (rest expr))
+              (let [children (analyze-args ctx (rest expr))
                     ccount (count children)]
                 (case ccount
                   1 (let [arg (nth children 0)]
@@ -2339,27 +2395,7 @@
                        [:call-direct get [arg0 f* arg1] nil]))
                   (throw-error-with-location (str "Wrong number of args (" ccount ") passed to: " f*) expr)))
               :else
-              (let [f (analyze ctx f*)
-                    children (analyze-children ctx (rest expr))
-                    stack (utils/stack-frame m nil)
-                    node (return-call ctx
-                                      expr
-                                      f children stack
-                                      #?(:cljd (fn [ctx bindings f]
-                                                 (t/eval f ctx bindings))
-                                         :cljs (if (utils/var? f)
-                                                 (fn [ctx bindings f]
-                                                   (t/eval @f ctx bindings))
-                                                 (fn [ctx bindings f]
-                                                   (t/eval f ctx bindings)))
-                                         :clj (fn [ctx bindings f]
-                                                (t/eval f ctx bindings))))]
-                #?(:cljs (if (utils/var? f)
-                           node
-                           ;; computed callee, e.g. ((add 1) 2): the callee
-                           ;; node compiles like any child expression
-                           (t/attach-ast node [:call-node f children stack]))
-                   :default node))))
+              (return-computed-call ctx expr (analyze (without-recur-target ctx) f*) m)))
       (catch #?(:cljd Object
                 :clj Exception
                 :cljs :default) e

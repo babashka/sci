@@ -6,7 +6,8 @@
  :aliases
  {:examples {:extra-paths ["examples"]}
   :cljd {:extra-paths ["test" "examples"]
-         :extra-deps {tensegritics/clojuredart
+         :extra-deps {org.clojure/clojure {:mvn/version "1.12.8"}
+                      tensegritics/clojuredart
                       {:git/url "https://github.com/tensegritics/ClojureDart.git"
                        :git/sha "79759559c2cf4280832e596949a81226db336014"}}
          :main-opts ["-m" "cljd.build"]}

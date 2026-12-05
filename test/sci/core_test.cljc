@@ -249,8 +249,25 @@
                         #"Can't have fixed arity function with more params than variadic function"
                         (eval* "   (fn ([& args]) ([v ]))")))
   (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :clj Exception :cljs js/Error)
+                        #"Can't have fixed arity function with more params than variadic function"
+                        (eval* "(fn ([a b c] 1) ([a & r] 2))")))
+  (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :clj Exception :cljs js/Error)
+                        #"Can't have fixed arity function with more params than variadic function"
+                        (eval* "(fn ([a b] 1) ([a & r] 2))")))
+  (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :clj Exception :cljs js/Error)
                         #"Can't have more than 1 variadic overload"
-                        (eval* "   (fn ([& args]) ([v & args]))"))))
+                        (eval* "   (fn ([& args]) ([v & args]))")))
+  (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :clj Exception :cljs js/Error)
+                        #"Can't have more than 1 variadic overload"
+                        (eval* "(fn ([& a] 1) ([b] 2) ([c & d] 3))")))
+  (is (= [1 2] (eval* "(let [f (fn ([a b] 1) ([a b & r] 2))] [(f 0 1) (f 0 1 2)])")))
+  (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :clj Exception :cljs js/Error)
+                        #"Can't have 2 overloads with same arity"
+                        (eval* "(fn ([a] 1) ([b] 2))")))
+  (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :clj Exception :cljs js/Error)
+                        #"Can't have 2 overloads with same arity"
+                        (eval* "(defn f ([] 0) ([a b] 1) ([c d] 2))")))
+  (is (= [1 2] (eval* "(let [f (fn ([a] 1) ([a & r] 2))] [(f 0) (f 0 1)])"))))
 
 (deftest pre-post-conditions-test
   (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :clj Throwable :cljs js/Error)
@@ -400,23 +417,16 @@
 
 #?(:cljd nil
    :clj
-   (deftest type-hint-let-pops-after-nest-test
-     (try
-       (sci/eval-string "
+   (deftest type-hint-fallback-after-nested-let-test
+     (is (= 2 (sci/eval-string "
 (defn- nested-hint [^Number n]
   (let [^BigDecimal n (BigDecimal. -123)]
-    ;; .abs is available on BigDecimal but not non Number, should work
     (.abs n))
-  ;; longValue is available on Number, should work
   (.longValue n)
-  ;; precision is not available on BigDecimal but not on Number, should throw
   (.precision n))
 
 (nested-hint (BigDecimal. -42))"
-                        {:classes {'BigDecimal BigDecimal :allow :all}})
-       (is false "expected a throw")
-       (catch Exception e
-         (is (= "precision" (-> e ex-data :message)))))))
+                               {:classes {'BigDecimal BigDecimal :allow :all}})))))
 
 #?(:cljd nil
    :clj
@@ -845,6 +855,18 @@
         (throws-tail-ex body)))
     (it-works '(fn [] (and (recur))))
     (it-works '(fn [] (and 1 2 3 (recur))))
+    (throws-tail-ex '(fn [x] (inc (recur 1))))
+    (throws-tail-ex '(loop [x 1] (str 1 (recur 2))))
+    (throws-tail-ex '(fn [x] ((recur 1) 1)))
+    (throws-tail-ex '(fn [x] (:a (recur 1))))
+    (throws-tail-ex '(fn [f] (f (recur inc))))
+    (throws-tail-ex '(fn g [x] (g (recur 1))))
+    (it-works '(fn [x] (inc (fn [] (recur)))))
+    (throws-tail-ex '(fn [x] (if (recur 1) 1 2)))
+    (throws-tail-ex '(loop [x 1] (if (recur 2) 1)))
+    (throws-tail-ex '(fn [x] (when (recur 1) 1)))
+    (it-works '(fn [x] (if x (recur 1) (recur 2))))
+    (it-works '(fn [x] (if (fn [] (recur)) 1 2)))
     (is (thrown-with-msg?
          #?(:cljd cljd.core/ExceptionInfo :default Exception) #"Cannot recur across try"
          (sci/eval-string "(defn foo [] (try (recur)))")))

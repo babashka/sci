@@ -217,7 +217,7 @@
                                         :clj (:unsynchronized-mutable m)
                                         :cljs (or (:mutable m)
                                                   (:unsynchronized-mutable m))))))
-                    v (if call? ;; resolve-symbol is already handled in the call case
+                    v (if (and call? (not mutable?)) ;; resolve-symbol is already handled in the call case
                         (mark-resolve-sym k idx)
                         (let [v (cond-> (if mutable?
                                           (let [ext-map (second (lookup ctx '__sci_this false))]
