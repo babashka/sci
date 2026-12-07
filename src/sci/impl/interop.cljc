@@ -98,9 +98,10 @@
            true
            (let [a (aget args i)
                  c (aget classes i)]
-             (if (cond (identical? typed-slot c) true
-                       (nil? a) (nil? c)
-                       :else (identical? c (.getClass ^Object a)))
+             (if (or (if (nil? a)
+                       (nil? c)
+                       (identical? c (.getClass ^Object a)))
+                     (identical? typed-slot c))
                (recur (unchecked-inc i))
                false)))))))
 
