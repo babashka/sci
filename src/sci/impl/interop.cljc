@@ -71,14 +71,24 @@
                                          (eval-args ctx bindings args arg-count) arg-types))))
 
 #?(:clj
+   (def ^:private typed-slot (Object.)))
+
+#?(:clj
    (defn- arg-classes
-     "This function returns the class of each evaluated argument. A nil argument produces a nil element."
-     [^objects args]
+     "Returns the class of each evaluated argument, or nil if the argument is nil.
+      A slot with a type in arg-types gets typed-slot instead.
+      Returns nil if every slot has a type."
+     [^objects args ^objects arg-types]
      (let [n (alength args)
            out (object-array n)]
-       (dotimes [i n]
-         (aset out i (when-some [a (aget args i)] (.getClass ^Object a))))
-       out)))
+       (loop [i 0 untyped? false]
+         (if (== i n)
+           (when untyped? out)
+           (if (and arg-types (some? (aget arg-types i)))
+             (do (aset out i typed-slot)
+                 (recur (unchecked-inc i) untyped?))
+             (do (aset out i (when-some [a (aget args i)] (.getClass ^Object a)))
+                 (recur (unchecked-inc i) true))))))))
 
 #?(:clj
    (defn- arg-classes-match? [^objects classes ^objects args]
@@ -86,29 +96,29 @@
        (loop [i 0]
          (if (== i n)
            true
-           (let [a (aget args i)]
-             (if (if (nil? a)
-                   (nil? (aget classes i))
-                   (identical? (aget classes i) (.getClass ^Object a)))
+           (let [a (aget args i)
+                 c (aget classes i)]
+             (if (cond (identical? typed-slot c) true
+                       (nil? a) (nil? c)
+                       :else (identical? c (.getClass ^Object a)))
                (recur (unchecked-inc i))
                false)))))))
 
 #?(:clj
    (defn- resolve-and-cache
-     "This function resolves the method with reflection. For a site without
-      parameter tags, it stores a [Method paramTypes returnType prevArgClasses]
-      entry in cache slot 4.
+     "This function resolves the method with reflection. It stores a
+      [Method paramTypes returnType prevArgClasses] entry in cache slot 4.
       Later calls compare prevArgClasses with their argument classes. For a
-      single-candidate site, prevArgClasses is nil. The arguments either fit
-      that candidate or cause an error. The function builds the full entry
-      before it updates the volatile."
+      single-candidate site, or a site with a type for every argument,
+      prevArgClasses is nil. The function builds the full entry before it
+      updates the volatile."
      [obj ^Class target-class method cache ^objects cached ^objects args-array arg-types]
      (let [^java.util.List methods (aget cached 3)
            ;; The code records the classes before matching. Matching can widen args in place.
-           prev-arg-classes (when (and (nil? arg-types) (< 1 (.size methods)))
-                              (arg-classes args-array))
+           prev-arg-classes (when (< 1 (.size methods))
+                              (arg-classes args-array arg-types))
            resolved (reflector/resolve-method method methods target-class obj args-array arg-types)]
-       (when (and cache (nil? arg-types))
+       (when cache
          (let [entry (object-array [(aget resolved 0) (aget resolved 1) (aget resolved 2) prev-arg-classes])
                ^objects arr (aclone cached)]
            (aset arr 4 entry)
@@ -117,8 +127,8 @@
 
 #?(:clj
    (defn- invoke-no-entry
-     "The cache has no resolved entry for a zero-argument field fallback, a
-      first call, or a param-tags site. The fallback caches its Field in slot 5."
+     "The cache has no resolved entry for a zero-argument field fallback or a
+      first call. The fallback caches its Field in slot 5."
      [ctx bindings obj ^Class target-class method cache ^objects cached ^objects args arg-count arg-types]
      (let [^java.util.List methods (aget cached 3)]
        (if (and (zero? (int arg-count)) (.isEmpty methods))
@@ -248,7 +258,7 @@
                                                :static-methods)
            ;; The code records the classes before matching. Matching can widen args in place.
            prev-arg-classes (when (< 1 (.size methods))
-                              (arg-classes args-array))
+                              (arg-classes args-array nil))
            resolved (reflector/resolve-method method-name methods nil nil args-array nil)]
        (vreset! cache (object-array [(aget resolved 0) (aget resolved 1) (aget resolved 2) prev-arg-classes]))
        resolved)))
@@ -291,7 +301,7 @@
      [^Class class cache ^objects args-array]
      (let [^objects resolved (reflector/resolve-constructor class args-array)
            prev-arg-classes (when (aget resolved 2)
-                              (arg-classes args-array))]
+                              (arg-classes args-array nil))]
        (vreset! cache (object-array [(aget resolved 0) (aget resolved 1) prev-arg-classes]))
        resolved)))
 
