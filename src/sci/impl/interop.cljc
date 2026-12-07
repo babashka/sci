@@ -75,7 +75,7 @@
 
 #?(:clj
    (defn- arg-classes
-     "Returns the class of each evaluated argument, or nil if the argument is nil.
+     "Returns the class of each evaluated argument, with a nil element for a nil argument.
       A slot with a type in arg-types gets typed-slot instead.
       Returns nil if every slot has a type."
      [^objects args ^objects arg-types]
