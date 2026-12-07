@@ -5,6 +5,7 @@
    [clojure.string :as str]
    [clojure.test :as test :refer [are deftest is testing #?(:cljs async)]]
    [sci.core :as sci]
+   #?(:clj [sci.impl.reflector :as reflector])
    [sci.test-utils :as tu]
    #?(:cljs [goog.object :as gobj]))
   #?(:clj (:import PublicFields)))
@@ -777,12 +778,38 @@
               (sci/eval-string
                "(let [sb (StringBuilder.)] (doseq [x [(int 49) nil (int 50)]] (.append sb x)) (str sb))"
                {:classes {:allow :all 'StringBuilder StringBuilder}}))))
+     (testing "hinted argument selects its overload on every call"
+       (is (= [true true]
+              (sci/eval-string
+               "(defn f [^Object x] (let [sb (StringBuilder.)] (.append sb x) (str sb)))
+                (mapv (fn [_] (.startsWith (f (char-array \"ab\")) \"[C\")) [0 1])"
+               {:classes {:allow :all 'StringBuilder StringBuilder}}))))
+     (testing "site with hinted and unhinted arguments re-resolves when the unhinted class changes"
+       (is (= "2.01a"
+              (sci/eval-string
+               "(let [sb (StringBuilder.) f (fn [^long i x] (.insert sb i x))] (doseq [x [\"a\" 1 2.0]] (f 0 x)) (str sb))"
+               {:classes {:allow :all 'StringBuilder StringBuilder}}))))
      (testing "a type error on a warm site does not poison the cache"
        (let [ctx (sci/init {:classes {:allow :all 'StringBuilder StringBuilder}})]
          (sci/eval-string* ctx "(def sb (StringBuilder.)) (defn f [x] (.setLength sb x) (str sb))")
          (is (= "" (sci/eval-string* ctx "(f 0)")))
          (is (thrown? Exception (sci/eval-string* ctx "(f \"boom\")")))
-         (is (= "" (sci/eval-string* ctx "(f 0)")))))))
+         (is (= "" (sci/eval-string* ctx "(f 0)")))))
+     (testing "a type error on a warm hinted site does not poison the cache"
+       (let [ctx (sci/init {:classes {:allow :all 'StringBuilder StringBuilder}})]
+         (sci/eval-string* ctx "(defn f [^String x] (let [sb (StringBuilder.)] (.append sb x) (str sb)))")
+         (is (= "a" (sci/eval-string* ctx "(f \"a\")")))
+         (is (thrown? Exception (sci/eval-string* ctx "(f 1)")))
+         (is (= "b" (sci/eval-string* ctx "(f \"b\")")))))
+     (testing "hinted site resolves its overload once"
+       (let [ctx (sci/init {:classes {:allow :all 'StringBuilder StringBuilder}})
+             resolve-method reflector/resolve-method
+             calls (atom 0)]
+         (sci/eval-string* ctx "(def sb (StringBuilder.)) (defn f [^String x] (.append sb x))")
+         (with-redefs [reflector/resolve-method
+                       (fn [& args] (swap! calls inc) (apply resolve-method args))]
+           (sci/eval-string* ctx "(dotimes [_ 3] (f \"a\"))"))
+         (is (= 1 @calls))))))
 
 #?(:clj
    (deftest static-callsite-cache-test
