@@ -35,6 +35,8 @@ SCI is used in [babashka](https://github.com/babashka/babashka),
 - Speed up map, vector and set literals with non-constant elements in CLJS (map and vector about 4x)
 - Speed up `swap!` and `swap-vals!` with extra args (about 3.5x on the JVM)
 - Fix `swap!` and `swap-vals!` with 3 or more extra args on a `deftype`, `defrecord` or `reify` of `IAtom` or `IAtom2`
+- Fix [babashka#2306](https://github.com/babashka/babashka/issues/2306): a var defined after a reader tag, or inside `#?`, gets the line of its form
+- Bump edamame to `1.6.45`
 
 ## 0.15.60
 
