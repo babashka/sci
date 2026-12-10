@@ -1955,7 +1955,8 @@
                          (aget an-array idx))))")]
     (is (= [1 2 3 4 5] mapped-array))))
 
-#?(:clj
+#?(:cljd nil
+   :clj
    (deftest double-arithmetic-test
      (testing "arithmetic on two doubles returns a double"
        (is (= [4.0 -1.0 3.75 2.5 0.5]
