@@ -1955,6 +1955,21 @@
                          (aget an-array idx))))")]
     (is (= [1 2 3 4 5] mapped-array))))
 
+#?(:clj
+   (deftest double-arithmetic-test
+     (testing "arithmetic on two doubles returns a double"
+       (is (= [4.0 -1.0 3.75 2.5 0.5]
+              (eval* "(let [a 1.5 b 2.5] [(+ a b) (- a b) (* a b) (inc a) (dec a)])"))))
+     (testing "comparisons on two doubles return a boolean"
+       (is (= [true false true false true false true false]
+              (eval* "(let [a 1.5 b 2.5] [(< a b) (> a b) (<= a b) (>= a b) (== a a) (zero? a) (pos? a) (neg? a)])"))))
+     (testing "##NaN compares false"
+       (is (= [false false false]
+              (eval* "(let [a 1.5 n ##NaN] [(< a n) (> a n) (== n n)])"))))
+     (testing "a double combines with a long"
+       (is (= [2.5 3.0 true false true]
+              (eval* "(let [a 1.5 c 1] [(+ a c) (* 2 a) (< c a) (= c 1.0) (== c 1.0)])"))))))
+
 #?(:cljd nil
    :clj
    (deftest clojure-version-test
