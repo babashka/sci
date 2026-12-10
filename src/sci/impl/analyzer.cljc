@@ -1857,17 +1857,19 @@
                                                ;; (e.g. (inc 1) -> 2), so the condp is dead code.
                                                bc-specs (when (and spec-fns (> i 1))
                                                           (gen-specs spec-fns i bc-arg-expr))
-                                               eval-node (macros/? :clj
-                                                                   (if spec-fns
-                                                                     `(if-let [code# (get ~(symbol (str "spec-codes-" i)) ~'f)]
-                                                                        (let [code# (long code#)]
-                                                                          (sci.impl.types/->Node
-                                                                           (try (~(symbol (str "spec-call-" i)) code# ~@(map eval-arg (range i)))
-                                                                                ~catch-clause)
-                                                                           ~'stack))
-                                                                        ~(gen-node i eval-arg))
-                                                                     (gen-node i eval-arg))
-                                                                   :cljs (gen-node i eval-arg))]
+                                               eval-node #?(:cljd (gen-node i eval-arg)
+                                                            :default
+                                                            (macros/? :clj
+                                                                      (if spec-fns
+                                                                        `(if-let [code# (get ~(symbol (str "spec-codes-" i)) ~'f)]
+                                                                           (let [code# (long code#)]
+                                                                             (sci.impl.types/->Node
+                                                                              (try (~(symbol (str "spec-call-" i)) code# ~@(map eval-arg (range i)))
+                                                                                   ~catch-clause)
+                                                                              ~'stack))
+                                                                           ~(gen-node i eval-arg))
+                                                                        (gen-node i eval-arg))
+                                                                      :cljs (gen-node i eval-arg)))]
                                            (if spec-fns
                                              `(if ~(all-bindings? i)
                                                 ~(gen-fused-node i fused-specs)
@@ -1883,8 +1885,9 @@
                                                 ~(gen-fused-node i nil)
                                                 ~(gen-node i eval-arg))))))]
       `(do
-         ~@(macros/? :clj (concat (gen-switch spec-fns-1 1) (gen-switch spec-fns-2 2))
-                     :cljs nil)
+         ~@#?(:cljd nil
+              :default (macros/? :clj (concat (gen-switch spec-fns-1 1) (gen-switch spec-fns-2 2))
+                                 :cljs nil))
          (defn ~'return-call
            ~'[_ctx expr f analyzed-children stack wrap]
            (let [node#
