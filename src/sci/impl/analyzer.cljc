@@ -1772,19 +1772,16 @@
                                    (~static-sym ~@(map (fn [v] `(.doubleValue ~(with-meta v {:tag 'java.lang.Double}))) vs))
                                    ~boxed)
                                 boxed)))))
-          ;; one switch fn per arity for call nodes with computed arguments
-          gen-switch (fn [spec-fns i]
-                       (let [params (mapv (fn [j] (symbol (str "a" j))) (range i))
-                             entries (map-indexed vector spec-fns)]
-                         [`(def ~(symbol (str "spec-codes-" i))
-                             ~(into {} (map (fn [[code [f-sym _]]] [f-sym code]) entries)))
-                          `(defn ~(symbol (str "spec-call-" i)) [~(with-meta 'code {:tag 'long}) ~@params]
-                             (case ~'code
-                               ~@(mapcat (fn [[code [_ static-sym]]]
-                                           [code (if (:long (meta static-sym))
-                                                   (long-call static-sym i params)
-                                                   `(~static-sym ~@params))])
-                                         entries)))]))
+          ;; one fn per specialized fn and arity for call nodes with computed arguments
+          gen-arg-fns (fn [spec-fns i]
+                        (let [params (mapv (fn [j] (symbol (str "a" j))) (range i))]
+                          `(def ~(symbol (str "spec-arg-fns-" i))
+                             ~(into {} (map (fn [[f-sym static-sym]]
+                                              [f-sym `(fn ~params
+                                                        ~(if (:long (meta static-sym))
+                                                           (long-call static-sym i params)
+                                                           `(~static-sym ~@params)))])
+                                            spec-fns)))))
           gen-specs (fn [spec-fns i arg-fn]
                       (mapcat (fn [[f-sym static-sym]]
                                 [f-sym
@@ -1861,12 +1858,7 @@
                                                             :default
                                                             (macros/? :clj
                                                                       (if spec-fns
-                                                                        `(if-let [code# (get ~(symbol (str "spec-codes-" i)) ~'f)]
-                                                                           (let [code# (long code#)]
-                                                                             (sci.impl.types/->Node
-                                                                              (try (~(symbol (str "spec-call-" i)) code# ~@(map eval-arg (range i)))
-                                                                                   ~catch-clause)
-                                                                              ~'stack))
+                                                                        `(let [~'f (get ~(symbol (str "spec-arg-fns-" i)) ~'f ~'f)]
                                                                            ~(gen-node i eval-arg))
                                                                         (gen-node i eval-arg))
                                                                       :cljs (gen-node i eval-arg)))]
@@ -1886,7 +1878,7 @@
                                                 ~(gen-node i eval-arg))))))]
       `(do
          ~@#?(:cljd nil
-              :default (macros/? :clj (concat (gen-switch spec-fns-1 1) (gen-switch spec-fns-2 2))
+              :default (macros/? :clj [(gen-arg-fns spec-fns-1 1) (gen-arg-fns spec-fns-2 2)]
                                  :cljs nil))
          (defn ~'return-call
            ~'[_ctx expr f analyzed-children stack wrap]
