@@ -1982,7 +1982,7 @@
      (testing "a non-number argument throws"
        (is (thrown-with-msg? Exception #"cannot be cast" (eval* "(let [f (fn [x] x)] (+ (f :a) 1))"))))
      (testing "a core call with computed arguments skips the core fn"
-       (let [e (try (eval* "(let [f (fn [x] x)] (+ (f :a) 1))") (catch Exception e e))
+       (let [e (try (sci/eval-string "(let [f (fn [x] x)] (+ (f :a) 1))") (catch Exception e e))
              frames (map #(.getClassName ^StackTraceElement %) (.getStackTrace ^Throwable (or (ex-cause e) e)))]
          (is (some #{"clojure.lang.Numbers"} frames))
          (is (not-any? #{"clojure.core$_PLUS_"} frames))))))
