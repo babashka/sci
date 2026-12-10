@@ -1,7 +1,7 @@
-# ADR 0023: Long fast path in arithmetic call nodes, no Double path
+# ADR 0023: Long and Double fast paths in arithmetic call nodes
 
-Status: Long path accepted. Double path rejected. Integer path open.
-(2026-12-05)
+Status: Long path accepted (2026-12-05). Double path accepted (2026-12-10),
+after a rejection on 2026-12-05. Integer path open.
 
 ## Context
 
@@ -48,6 +48,54 @@ rounds, 3 builds per side:
 
 Code area 32.17 to 32.18 MB, same number of compilation units, same file
 size. Not measured on the JVM.
+
+## The Double path
+
+An entry marked `^:double` gets a second guard after the Long one:
+
+    (if (and (instance? Long v0) (instance? Long v1))
+      (Numbers/add (.longValue ^Long v0) (.longValue ^Long v1))
+      (if (and (instance? Double v0) (instance? Double v1))
+        (Numbers/add (.doubleValue ^Double v0) (.doubleValue ^Double v1))
+        (Numbers/add v0 v1)))
+
+Marked: every `^:long` entry except `=`. `Util.equiv` returns true for the
+same boxed NaN object and `(== NaN NaN)` on primitives is false.
+
+The rejection of 2026-12-05 rested on an estimate of 10 KB of code area for
+0.3% of the calls in bb's library tests. The measured cost is one
+compilation unit. The code area stays at 32.19 MB and the file size is the
+same to the byte on all three builds.
+
+The workload that reopened it is `examples/helitorus.clj` in babashka/ffi,
+which computes 10,800 vertices per frame in double math. A `sample` profile
+of its compute loop showed about half of the samples in `Numbers.ops`,
+`DoubleOps.combine`, `DoubleOps.opsWith`, `DoubleOps.multiply`,
+`DoubleOps.add` and `Double.doubleValue`.
+
+Native bb, GraalVM 25.0.4, against sci `6d2d6619`, min of 3 interleaved
+rounds, 3 builds per side. Each cell is the range over the builds, in ms:
+
+| Workload | master | branch |
+|---|---|---|
+| helitorus compute, 900 rings | 10.42 to 10.53 | 7.98 to 8.11 |
+| helitorus draw, raylib stubbed | 3.39 to 3.41 | 3.08 to 3.10 |
+| `(+ x 1.5)` loop, 3M | 60.1 to 61.3 | 43.3 to 43.7 |
+| `(< x 3000000.0)` loop, 3M | 68.5 to 69.6 | 36.0 to 36.3 |
+| `(* x 1.0000001)` and `(- y x)` loop, 3M | 91.9 to 94.1 | 55.0 to 55.5 |
+| `(+ acc (* i 0.5))` loop, long with double, 1M | 30.0 to 30.2 | 30.1 to 30.9 |
+| ratio `+` loop, 300k | 49.6 to 49.9 | 49.6 to 49.8 |
+| fib 27 | 14.3 to 14.5 | 14.1 to 14.5 |
+| collatz to 30k | 93.6 to 94.4 | 94.3 to 95.0 |
+| inc loop, 3M | 29.5 to 30.2 | 29.3 to 29.6 |
+| assoc and str loop, 200k | 17.5 to 17.8 | 17.3 to 17.8 |
+
+The windowed example at 900 rings went from 60 to 67 fps, compute 10.9 to
+8.4 ms per frame.
+
+The guard applies to calls whose arguments are locals or constants. A call
+with a computed argument, such as `(+ (* a b) c)`, still goes through the
+core fn.
 
 ## Which argument types occur
 
@@ -96,8 +144,8 @@ Source scan with edamame over 5,250 non-test files of 130 libraries in
 
 ## Decisions
 
-Double/Double: rejected. The estimate is 10 KB of code area, the same as the
-Long path, for 0.3% of calls.
+Double/Double: accepted on 2026-12-10, see "The Double path". Rejected on
+2026-12-05 on an estimate of 10 KB of code area for 0.3% of calls.
 
 Long with Double: not now. 1.1M of the 1.9M mixed calls are `*`, which points
 at a few hot loops in the test suites. Mixed `=` must stay generic in any
