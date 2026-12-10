@@ -1772,6 +1772,19 @@
                                    (~static-sym ~@(map (fn [v] `(.doubleValue ~(with-meta v {:tag 'java.lang.Double}))) vs))
                                    ~boxed)
                                 boxed)))))
+          ;; one switch fn per arity for call nodes with computed arguments
+          gen-switch (fn [spec-fns i]
+                       (let [params (mapv (fn [j] (symbol (str "a" j))) (range i))
+                             entries (map-indexed vector spec-fns)]
+                         [`(def ~(symbol (str "spec-codes-" i))
+                             ~(into {} (map (fn [[code [f-sym _]]] [f-sym code]) entries)))
+                          `(defn ~(symbol (str "spec-call-" i)) [~(with-meta 'code {:tag 'long}) ~@params]
+                             (case ~'code
+                               ~@(mapcat (fn [[code [_ static-sym]]]
+                                           [code (if (:long (meta static-sym))
+                                                   (long-call static-sym i params)
+                                                   `(~static-sym ~@params))])
+                                         entries)))]))
           gen-specs (fn [spec-fns i arg-fn]
                       (mapcat (fn [[f-sym static-sym]]
                                 [f-sym
@@ -1843,7 +1856,18 @@
                                                ;; For arity 1, constants get folded at analysis time
                                                ;; (e.g. (inc 1) -> 2), so the condp is dead code.
                                                bc-specs (when (and spec-fns (> i 1))
-                                                          (gen-specs spec-fns i bc-arg-expr))]
+                                                          (gen-specs spec-fns i bc-arg-expr))
+                                               eval-node (macros/? :clj
+                                                                   (if spec-fns
+                                                                     `(if-let [code# (get ~(symbol (str "spec-codes-" i)) ~'f)]
+                                                                        (let [code# (long code#)]
+                                                                          (sci.impl.types/->Node
+                                                                           (try (~(symbol (str "spec-call-" i)) code# ~@(map eval-arg (range i)))
+                                                                                ~catch-clause)
+                                                                           ~'stack))
+                                                                        ~(gen-node i eval-arg))
+                                                                     (gen-node i eval-arg))
+                                                                   :cljs (gen-node i eval-arg))]
                                            (if spec-fns
                                              `(if ~(all-bindings? i)
                                                 ~(gen-fused-node i fused-specs)
@@ -1853,39 +1877,42 @@
                                                         (condp identical? ~'f
                                                           ~@bc-specs
                                                           ~(gen-node i bc-arg-expr)))
-                                                      ~(gen-node i eval-arg))
-                                                   (gen-node i eval-arg)))
+                                                      ~eval-node)
+                                                   eval-node))
                                              `(if ~(all-bindings? i)
                                                 ~(gen-fused-node i nil)
                                                 ~(gen-node i eval-arg))))))]
-      `(defn ~'return-call
-         ~'[_ctx expr f analyzed-children stack wrap]
-         (let [node#
-               (case (count ~'analyzed-children)
-                 ~@(concat
-                    (mapcat (fn [[i binds]]
-                              [i `(let ~binds
-                                    (if ~'wrap
-                                      (sci.impl.types/->Node
-                                       (try
-                                         ((~'wrap ~'ctx ~'bindings ~'f)
-                                          ~@(map eval-arg (range i)))
-                                         ~catch-clause)
-                                       ~'stack)
-                                      ~(if (pos? i)
-                                         (gen-specialized-or-general i)
-                                         (gen-node i eval-arg))))])
-                            let-bindings)
-                    `[(if ~'wrap
-                        (sci.impl.types/->Node
-                         (eval/fn-call ~'ctx ~'bindings (~'wrap ~'ctx ~'bindings ~'f) ~'analyzed-children)
-                         ~'stack)
-                        (sci.impl.types/->Node
-                         (eval/fn-call ~'ctx ~'bindings ~'f ~'analyzed-children)
-                         ~'stack))]))
-               tag# ~'(:tag (meta expr))]
-           (cond-> node#
-             tag# (with-meta {:tag tag#})))))))
+      `(do
+         ~@(macros/? :clj (concat (gen-switch spec-fns-1 1) (gen-switch spec-fns-2 2))
+                     :cljs nil)
+         (defn ~'return-call
+           ~'[_ctx expr f analyzed-children stack wrap]
+           (let [node#
+                 (case (count ~'analyzed-children)
+                   ~@(concat
+                      (mapcat (fn [[i binds]]
+                                [i `(let ~binds
+                                      (if ~'wrap
+                                        (sci.impl.types/->Node
+                                         (try
+                                           ((~'wrap ~'ctx ~'bindings ~'f)
+                                            ~@(map eval-arg (range i)))
+                                           ~catch-clause)
+                                         ~'stack)
+                                        ~(if (pos? i)
+                                           (gen-specialized-or-general i)
+                                           (gen-node i eval-arg))))])
+                              let-bindings)
+                      `[(if ~'wrap
+                          (sci.impl.types/->Node
+                           (eval/fn-call ~'ctx ~'bindings (~'wrap ~'ctx ~'bindings ~'f) ~'analyzed-children)
+                           ~'stack)
+                          (sci.impl.types/->Node
+                           (eval/fn-call ~'ctx ~'bindings ~'f ~'analyzed-children)
+                           ~'stack))]))
+                 tag# ~'(:tag (meta expr))]
+             (cond-> node#
+               tag# (with-meta {:tag tag#}))))))))
 
 (gen-return-call)
 

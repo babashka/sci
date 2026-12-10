@@ -1,7 +1,8 @@
 # ADR 0023: Long and Double fast paths in arithmetic call nodes
 
 Status: Long path accepted (2026-12-05). Double path accepted (2026-12-10),
-after a rejection on 2026-12-05. Integer path open.
+after a rejection on 2026-12-05. Computed arguments accepted (2026-12-10).
+Integer path open.
 
 ## Context
 
@@ -93,9 +94,54 @@ rounds, 3 builds per side. Each cell is the range over the builds, in ms:
 The windowed example at 900 rings went from 60 to 67 fps, compute 10.9 to
 8.4 ms per frame.
 
-The guard applies to calls whose arguments are locals or constants. A call
-with a computed argument, such as `(+ (* a b) c)`, still goes through the
-core fn.
+## Computed arguments
+
+Before this change the static calls and both guards applied to calls whose
+arguments are locals or constants. A call with a computed argument, such as
+`(+ (* a b) c)`, evaluated its arguments and invoked the core fn.
+
+`gen-return-call` now emits one fn per arity, `spec-call-1` and
+`spec-call-2`, on `:clj` only. Each is a `case` over the specialized fns of
+that arity with the same static call and guards as the other node shapes.
+`spec-codes-1` and `spec-codes-2` map a core fn to its case code. Analysis
+looks the code up once, and the node evaluates its arguments and calls the
+switch fn with the code.
+
+An earlier branch, `specialize-computed-args`, generated one node class per
+specialized fn for this shape. It cost 115 compilation units and 99 KB of
+file size and was not merged. The switch costs 12 compilation units. The
+code area goes from 32.19 to 32.20 MB and the file grows by 16,528 bytes,
+the same on all three builds. On single builds the switch was 3% to 9%
+slower than the per-fn classes.
+
+The same switch for the two older node shapes made the image 50 KB smaller
+than master and the plain `inc` loop 20% slower, 29.8 to 36.0 ms. Those
+shapes keep their per-fn nodes.
+
+Native bb, GraalVM 25.0.4, against sci `8da0599b`, min of 3 interleaved
+rounds, 3 builds per side. Each cell is the range over the builds, in ms:
+
+| Workload | master | branch |
+|---|---|---|
+| helitorus compute, 900 rings | 8.08 to 8.22 | 6.48 to 6.54 |
+| helitorus draw, raylib stubbed | 3.11 to 3.14 | 2.72 to 2.75 |
+| `(+ (* x 0.999) (* y 0.001))` loop, doubles, 1M | 45.9 to 46.7 | 34.3 to 35.8 |
+| `(+ (* i 2) (- acc i))` loop, longs, 1M | 25.6 to 25.8 | 21.0 to 21.2 |
+| `(+ acc (* i 0.5))` loop, long with double, 1M | 30.2 to 30.9 | 25.4 to 25.5 |
+| `(reduce (fn [a x] (+ a (* x 2))) 0 (range 1000000))` | 18.6 | 13.7 to 14.0 |
+| fib 27 | 14.5 to 15.0 | 12.9 to 13.2 |
+| collatz to 30k | 95.6 to 96.9 | 92.0 to 92.3 |
+| `(+ acc (count v) (get m :a))` loop, 1M | 55.0 to 56.5 | 55.2 to 56.5 |
+| `(+ x 1.5)` loop, 3M | 44.0 to 44.2 | 43.8 to 44.0 |
+| `(< x 3000000.0)` loop, 3M | 35.7 to 36.0 | 35.7 to 36.4 |
+| `(* x 1.0000001)` and `(- y x)` loop, 3M | 55.3 to 56.5 | 56.3 to 57.2 |
+| inc loop, 3M | 29.7 to 30.0 | 29.9 to 30.9 |
+| assoc and str loop, 200k | 17.0 to 18.2 | 18.1 to 18.2 |
+| ratio `+` loop, 300k | 50.4 to 50.7 | 50.2 to 50.4 |
+
+The `count` and `get` row has its computed arguments in a three-argument
+`+` and is flat. The six rows after it contain no call with a computed
+argument and are controls.
 
 ## Which argument types occur
 
@@ -146,6 +192,9 @@ Source scan with edamame over 5,250 non-test files of 130 libraries in
 
 Double/Double: accepted on 2026-12-10, see "The Double path". Rejected on
 2026-12-05 on an estimate of 10 KB of code area for 0.3% of calls.
+
+Computed arguments: accepted on 2026-12-10 as a switch fn per arity, see
+"Computed arguments".
 
 Long with Double: not now. 1.1M of the 1.9M mixed calls are `*`, which points
 at a few hot loops in the test suites. Mixed `=` must stay generic in any
