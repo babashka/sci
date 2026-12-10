@@ -140,8 +140,8 @@ rounds, 3 builds per side. Each cell is the range over the builds, in ms:
 | ratio `+` loop, 300k | 50.4 to 50.7 | 50.2 to 50.4 |
 
 The `count` and `get` row has its computed arguments in a three-argument
-`+` and is flat. The six rows after it contain no call with a computed
-argument and are controls.
+`+` and is flat. The six rows after it contain no specialized call with a
+computed argument and are controls.
 
 ## Which argument types occur
 
