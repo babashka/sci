@@ -2,7 +2,7 @@
 
 Status: Long path accepted (2026-12-05). Double path accepted (2026-12-10),
 after a rejection on 2026-12-05. Computed arguments accepted (2026-12-10).
-Integer path open.
+Three or more arguments accepted (2026-12-11). Integer path open.
 
 ## Context
 
@@ -164,6 +164,88 @@ rounds, in ms. The gain is in the native image only:
 
 bb's `script/run_lib_tests` passes on a native bb built from the branch.
 
+## Three or more arguments
+
+Before this change `(+ a b c)` evaluated its arguments and invoked the core
+fn, which takes the variadic arity and reduces over a seq.
+
+On `:clj` the analyzer now builds a call of `+`, `-`, `*`, `/`, `max` or
+`min` with 3 to 16 arguments as nested two-argument calls, `(+ (+ a b) c)`.
+The `:inline` of these vars in Clojure does the same. The arguments are
+analyzed once. `return-nary-call` then calls `return-call` for the first
+two children and once more for each further child, with the node so far as
+the first argument. The inner node is a computed argument of the outer one,
+so both go through the specialized paths. All nodes share the stack frame
+of the call, and error locations are the same as before.
+
+A first version rewrote the form to `(+ (+ a b) c)` and analyzed it again.
+That resolved the head symbol once per argument and made analysis of these
+calls 1.6x to 4x slower, see the analysis table below. `(- a)` is in the one-argument table
+with `Numbers/minus`.
+
+`(+ a b)` now runs before `c` is evaluated. Before, all arguments were
+evaluated first. The order is the one of compiled Clojure.
+
+`apply`, `map` and other uses of the fn as a value are unchanged.
+
+A call with 17 or more arguments keeps the variadic core fn. Each folded
+argument adds a level of nesting in the nodes at run time. With the first
+version, which also recursed in `analyze`, `(+ x x ...)` overflowed the
+stack at about 675 arguments. The depth that the current version reaches
+was not measured. 16 stays as the limit.
+
+`+'`, `-'` and `*'` are not folded.
+
+Table entries for two-argument `/`, `max` and `min` were built and left
+out. They gained 5% on a `(/ x 3.0)` loop and 3% on a `max` and `min` loop
+and cost 33 compilation units.
+
+Cost: 8 compilation units. The code area goes from 32.20 to 32.21 MB and
+the file grows by 16 bytes, the same on all three builds.
+
+Native bb, GraalVM 25.0.4, against sci `f013d481`, min of 3 interleaved
+rounds, 3 builds per side. Each cell is the range over the builds, in ms:
+
+| Workload | master | branch |
+|---|---|---|
+| `(+ acc i 1 2)` loop, 1M | 54.9 to 55.1 | 22.6 to 22.8 |
+| `(+ (* x 0.5 0.9) 1.0 0.25)` loop, 1M | 69.3 to 71.4 | 28.9 to 29.4 |
+| `(+ acc (count v) (get m :a))` loop, 1M | 53.6 to 55.1 | 40.6 to 41.4 |
+| helitorus compute, 900 rings | 6.49 to 6.53 | 5.65 to 5.67 |
+| `(- x)` loop, 1M | 15.4 to 15.7 | 12.4 to 12.6 |
+| `(/ x 3.0)` loop, 1M | 26.9 to 27.4 | 27.0 to 27.6 |
+| `(max (min i 500000) x)` loop, 1M | 30.3 to 31.1 | 30.4 to 30.9 |
+| fib 27 | 12.5 to 12.9 | 12.5 to 12.8 |
+| inc loop, 3M | 29.1 to 29.5 | 29.0 to 30.6 |
+| assoc and str loop, 200k | 16.4 to 17.5 | 17.2 to 17.7 |
+
+JVM, Clojure 1.12, one JVM per workload and side, min of 3 interleaved
+rounds, in ms:
+
+| Workload | master | branch | master, direct linking | branch, direct linking |
+|---|---|---|---|---|
+| `(+ acc i 1 2)` loop, 1M | 22.8 | 9.6 | 23.3 | 9.6 |
+| `(+ (* x 0.5 0.9) 1.0 0.25)` loop, 1M | 37.8 | 18.9 | 36.4 | 17.9 |
+| `(- x)` loop, 1M | 2.7 | 2.7 | 2.7 | 2.6 |
+| `(+ (* i 2) (- acc i))` loop, 1M | 4.2 | 4.2 | 4.0 | 4.1 |
+| inc loop, 3M | 4.6 | 4.7 | 4.9 | 4.6 |
+
+Both tables were measured on the first version, before the limit of 16
+arguments. A check of the current version on one native build and on the
+JVM gave the same times for the first three rows.
+
+Analysis time. JVM, Clojure 1.12, parse and analysis of a fn form with 200
+copies of the calls, body not run, one JVM per workload and side, min of 3
+interleaved rounds, in ms:
+
+| Calls in the body | master | first version | branch |
+|---|---|---|---|
+| `(+ a b)`, `(* a b)`, `(- b c)`, `(< a c)` | 0.82 | 0.83 | 0.83 |
+| `+`, `*`, `-`, `max` with 3 arguments | 0.97 | 1.56 | 1.00 |
+| `+`, `*`, `-`, `min` with 4 arguments | 1.09 | 2.28 | 1.17 |
+| `+` and `*` with 16 arguments | 1.34 | 5.28 | 1.36 |
+| `get`, `=`, `inc`, `nth`, `count`, `nil?`, `first`, `assoc` | 1.62 | 1.67 | 1.66 |
+
 ## Which argument types occur
 
 A scratch sci counted the argument classes at every marked call, with the
@@ -216,6 +298,9 @@ Double/Double: accepted on 2026-12-10, see "The Double path". Rejected on
 
 Computed arguments: accepted on 2026-12-10 as one fn per specialized fn and
 arity, see "Computed arguments".
+
+Three or more arguments: accepted on 2026-12-11 as a rewrite to nested
+two-argument calls, see "Three or more arguments".
 
 Long with Double: not now. 1.1M of the 1.9M mixed calls are `*`, which points
 at a few hot loops in the test suites. Mixed `=` must stay generic in any

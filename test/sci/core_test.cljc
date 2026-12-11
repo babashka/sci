@@ -1989,6 +1989,30 @@
 
 #?(:cljd nil
    :clj
+   (deftest nary-arithmetic-test
+     (testing "+, -, * and / with three or more arguments fold from the left"
+       (is (= [6 -4 24 1/8 6.5 0.25]
+              (eval* "(let [a 1 b 2 c 3 d 4 x 1.5] [(+ a b c) (- a b c) (* a b c d) (/ a b d) (+ x b c) (/ x b c)])"))))
+     (testing "max and min with three or more arguments"
+       (is (= [4 1 2.5] (eval* "(let [a 1 b 2.5 c 4] [(max a b c) (min a b c) (max a b)])"))))
+     (testing "- with one argument negates"
+       (is (= [-1 -1.5] (eval* "(let [a 1 x 1.5] [(- a) (- x)])"))))
+     (testing "/ on doubles throws on a zero divisor"
+       (is (thrown-with-msg? Exception #"Divide by zero" (eval* "(let [x 1.5 z 0.0] (/ x z))"))))
+     (testing "apply takes any number of arguments"
+       (is (= 10 (eval* "(apply + 1 2 [3 4])"))))
+     (testing "+ with 16, 17 and 1000 arguments"
+       (is (= [16 17 1000]
+              (eval* (str "(let [x 1] [(+ " (str/join " " (repeat 16 "x")) ") (+ " (str/join " " (repeat 17 "x"))
+                          ") (+ " (str/join " " (repeat 1000 "x")) ")])")))))
+     (testing "+ adds the first two arguments before it evaluates the third"
+       (is (= [nil 1]
+              (eval* "(let [a (atom []) f (fn [x] (swap! a conj x) x)] (try (+ (f nil) (f 1) (f 2)) (catch Exception _ @a)))"))))
+     (testing "- with one argument throws on overflow"
+       (is (thrown-with-msg? Exception #"long overflow" (eval* "(let [x -9223372036854775808] (- x))"))))))
+
+#?(:cljd nil
+   :clj
    (deftest clojure-version-test
      (is (str/ends-with? (sci/eval-string "(clojure-version)") "SCI"))
      (is (str/ends-with? (:qualifier (sci/eval-string "*clojure-version*"))
