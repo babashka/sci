@@ -1942,6 +1942,8 @@
                                      [(double-array [1 2]) (int-array [1 2]) (long-array [1 2]) (float-array [1 2])
                                       (short-array [1 2]) (byte-array [1 2]) (char-array [\\a \\b]) (boolean-array [true false])])]
                         (conj vs (mapv (fn [v] (str (class v))) vs)))"))))
+     (testing "aget on a String array returns the element"
+       (is (= "b" (eval* "(aget (into-array String [\"a\" \"b\"]) 1)"))))
      (testing "aget takes an int index"
        (is (= 2.0 (eval* "(aget (double-array [1 2]) (int 1))"))))
      (testing "aget on a nested array takes two indices"

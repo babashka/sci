@@ -1427,22 +1427,23 @@
           "Returns the value at the index/indices. Works on Java arrays of all
            types."
           ([arr idx]
-           (if (or (instance? Long idx) (instance? Integer idx))
-             (let [i (if (instance? Long idx)
-                       (clojure.lang.RT/intCast (.longValue ^Long idx))
-                       (.intValue ^Integer idx))
-                   c (class arr)]
-               (cond (identical? c doubles-class) (aget ^doubles arr i)
-                     (identical? c ints-class) (aget ^ints arr i)
-                     (identical? c longs-class) (aget ^longs arr i)
-                     (.isInstance objects-class arr) (aget ^objects arr i)
-                     (identical? c bytes-class) (aget ^bytes arr i)
-                     (identical? c chars-class) (aget ^chars arr i)
-                     (identical? c floats-class) (aget ^floats arr i)
-                     (identical? c shorts-class) (aget ^shorts arr i)
-                     (identical? c booleans-class) (aget ^booleans arr i)
-                     :else (generic-aget arr idx)))
-             (generic-aget arr idx)))
+           (let [long? (instance? Long idx)]
+             (if (or long? (instance? Integer idx))
+               (let [i (if long?
+                         (clojure.lang.RT/intCast (.longValue ^Long idx))
+                         (.intValue ^Integer idx))
+                     c (class arr)]
+                 (cond (identical? c doubles-class) (aget ^doubles arr i)
+                       (identical? c ints-class) (aget ^ints arr i)
+                       (identical? c longs-class) (aget ^longs arr i)
+                       (.isInstance objects-class arr) (aget ^objects arr i)
+                       (identical? c bytes-class) (aget ^bytes arr i)
+                       (identical? c chars-class) (aget ^chars arr i)
+                       (identical? c floats-class) (aget ^floats arr i)
+                       (identical? c shorts-class) (aget ^shorts arr i)
+                       (identical? c booleans-class) (aget ^booleans arr i)
+                       :else (generic-aget arr idx)))
+               (generic-aget arr idx))))
           ([arr idx & idxs]
            (apply aget* (aget* arr idx) idxs))))
 
