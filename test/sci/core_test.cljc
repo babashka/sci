@@ -1931,6 +1931,24 @@
     (is (= 2 alen))
     (is type-eq))))
 
+#?(:cljd nil
+   :clj
+   (deftest aget-primitive-array-test
+     (testing "aget returns the boxed element of each primitive array type"
+       (is (= [2.0 2 2 2.0 2 2 \b false
+               (mapv (fn [c] (str "class java.lang." c))
+                     ["Double" "Integer" "Long" "Float" "Short" "Byte" "Character" "Boolean"])]
+              (eval* "(let [vs (mapv (fn [arr] (aget arr 1))
+                                     [(double-array [1 2]) (int-array [1 2]) (long-array [1 2]) (float-array [1 2])
+                                      (short-array [1 2]) (byte-array [1 2]) (char-array [\\a \\b]) (boolean-array [true false])])]
+                        (conj vs (mapv (fn [v] (str (class v))) vs)))"))))
+     (testing "aget takes an int index"
+       (is (= 2.0 (eval* "(aget (double-array [1 2]) (int 1))"))))
+     (testing "aget on a nested array takes two indices"
+       (is (= :x (eval* "(aget (into-array [(object-array [1]) (object-array [:x])]) 1 0)"))))
+     (testing "an index past the end throws with the index and the length"
+       (is (thrown-with-msg? Exception #"Index 5 out of bounds for length 2" (eval* "(aget (double-array 2) 5)"))))))
+
 (deftest aclone-test
   (let [[eq a al b bl] (eval* "(let [a (into-array [1 2 3])
                             b (aclone a)]
