@@ -27,8 +27,16 @@ the array with the classes of the eight primitive array types and reads
 with the matching hint. An array of a reference type is read as `objects`.
 Doubles, ints, longs and object arrays are tested first.
 
-Every other call goes to the core fn: an index of another type, a value
-that is not an array, and two or more indices after the first read.
+A Long index goes through `RT/intCast`, which throws "integer overflow"
+for a value outside the int range. The core fn throws the same. `.intValue`
+or an unchecked cast would keep the low 32 bits, and
+`(aget (long-array 2) 4294967296)` would return element 0.
+
+A call with an index of another type, or with a value that is not an
+array, goes to the core fn.
+
+A call with two or more indices is `(apply aget* (aget* arr idx) idxs)`,
+so each read goes through `aget*`.
 
 ClojureDart and CLJS keep `copy-core-var`.
 
@@ -54,6 +62,19 @@ per workload and side, min of 3 interleaved rounds, in ms:
 
 Direct linking gives the same times.
 
+Two indices. JVM, a loop of 1M reads from an array of 100 double arrays,
+in ms:
+
+| Form | master | branch |
+|---|---|---|
+| `(aget a i j)` | 2059 | 58.0 |
+| `(aget (aget a i) j)` | 110.7 | 27.7 |
+
+On master the variadic arity of the core fn calls `aget` on an unhinted
+value, which reflects on every read. On the branch the `apply` and the
+rest seq remain, so `(aget a i j)` takes about twice the time of the nested
+form.
+
 A first version handled only double, int, long and Object arrays and sent
 the rest to the core fn through a var. The float loop took 74.2 ms without
 direct linking, slower than master. All eight types are handled now.
@@ -76,6 +97,7 @@ The gain in the native image is 5% to 10%. The 4x is a JVM result.
 
 ## Not done
 
+- A fixed two-index arity, which would drop the `apply`.
 - `aset*` dispatches on the component type with `condp identical?`.
   `aget*` compares array classes. The two were not made alike.
 - The native numbers come from one build per side.
