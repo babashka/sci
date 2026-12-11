@@ -169,11 +169,18 @@ bb's `script/run_lib_tests` passes on a native bb built from the branch.
 Before this change `(+ a b c)` evaluated its arguments and invoked the core
 fn, which takes the variadic arity and reduces over a seq.
 
-On `:clj` the analyzer now rewrites a call of `+`, `-`, `*`, `/`, `max` or
-`min` with 3 to 16 arguments to nested two-argument calls,
-`(+ (+ a b) c)`, and analyzes that. The `:inline` of these vars in Clojure
-does the same. The inner call is a computed argument of the outer one, so
-both go through the specialized paths. `(- a)` is in the one-argument table
+On `:clj` the analyzer now builds a call of `+`, `-`, `*`, `/`, `max` or
+`min` with 3 to 16 arguments as nested two-argument calls, `(+ (+ a b) c)`.
+The `:inline` of these vars in Clojure does the same. The arguments are
+analyzed once. `return-nary-call` then calls `return-call` for the first
+two children and once more for each further child, with the node so far as
+the first argument. The inner node is a computed argument of the outer one,
+so both go through the specialized paths. All nodes share the stack frame
+of the call, and error locations are the same as before.
+
+A first version rewrote the form to `(+ (+ a b) c)` and analyzed it again.
+That resolved the head symbol once per argument and made analysis of these
+calls 1.6x to 4x slower, see the analysis table below. `(- a)` is in the one-argument table
 with `Numbers/minus`.
 
 `(+ a b)` now runs before `c` is evaluated. Before, all arguments were
@@ -182,9 +189,10 @@ evaluated first. The order is the one of compiled Clojure.
 `apply`, `map` and other uses of the fn as a value are unchanged.
 
 A call with 17 or more arguments keeps the variadic core fn. Each folded
-argument adds a level of recursion in `analyze` and in the nodes at run
-time. Without the limit `(+ x x ...)` overflowed the stack at about 675
-arguments.
+argument adds a level of nesting in the nodes at run time. With the first
+version, which also recursed in `analyze`, `(+ x x ...)` overflowed the
+stack at about 675 arguments. The depth that the current version reaches
+was not measured. 16 stays as the limit.
 
 `+'`, `-'` and `*'` are not folded.
 
@@ -222,7 +230,21 @@ rounds, in ms:
 | `(+ (* i 2) (- acc i))` loop, 1M | 4.2 | 4.2 | 4.0 | 4.1 |
 | inc loop, 3M | 4.6 | 4.7 | 4.9 | 4.6 |
 
-Both tables were measured before the limit of 16 arguments was added.
+Both tables were measured on the first version, before the limit of 16
+arguments. A check of the current version on one native build and on the
+JVM gave the same times for the first three rows.
+
+Analysis time. JVM, Clojure 1.12, parse and analysis of a fn form with 200
+copies of the calls, body not run, one JVM per workload and side, min of 3
+interleaved rounds, in ms:
+
+| Calls in the body | master | first version | branch |
+|---|---|---|---|
+| `(+ a b)`, `(* a b)`, `(- b c)`, `(< a c)` | 0.82 | 0.83 | 0.83 |
+| `+`, `*`, `-`, `max` with 3 arguments | 0.97 | 1.56 | 1.00 |
+| `+`, `*`, `-`, `min` with 4 arguments | 1.09 | 2.28 | 1.17 |
+| `+` and `*` with 16 arguments | 1.34 | 5.28 | 1.36 |
+| `get`, `=`, `inc`, `nth`, `count`, `nil?`, `first`, `assoc` | 1.62 | 1.67 | 1.66 |
 
 ## Which argument types occur
 

@@ -61,6 +61,17 @@
      (or (identical? f +) (identical? f *) (identical? f -)
          (identical? f /) (identical? f max) (identical? f min))))
 
+#?(:clj
+   (defn- return-nary-call
+     "Returns the node of (f a b c ...) as nested two-argument calls, (f (f a b) c)."
+     [ctx expr f children stack]
+     (let [n (count children)]
+       (loop [i 2
+              node (return-call ctx nil f [(nth children 0) (nth children 1)] stack nil)]
+         (let [end? (= (inc i) n)
+               node (return-call ctx (when end? expr) f [node (nth children i)] stack nil)]
+           (if end? node (recur (inc i) node)))))))
+
 ;;;; Constant children
 
 ;; A constant child carries its value at analysis time, so a consumer can read
@@ -2361,20 +2372,17 @@
                           (let [rest-forms #?(:cljd (desugar-named-args (rest expr))
                                               :default (rest expr))]
                            (if-let [f (:sci.impl/inlined f-meta)]
-                            (if #?(:clj (and (< 2 (count rest-forms) 17) (nary-inlined? f))
-                                   :default false)
-                              ;; (+ a b c) becomes (+ (+ a b) c), as the :inline of these vars does
-                              (let [head (first expr)
-                                    [a b & more] rest-forms]
-                                (analyze ctx (with-meta (list* head (with-meta (list head a b) m) more) m)))
                             (let [children (analyze-args ctx rest-forms)
                                   stack (utils/stack-frame m f-meta)
-                                  node (return-call ctx
-                                                    expr
-                                                    f children
-                                                    stack
-                                                    nil)]
-                              (t/attach-ast node [:call-direct f children stack])))
+                                  node #?(:clj (if (and (< 2 (count children) 17) (nary-inlined? f))
+                                                 (return-nary-call ctx expr f children stack)
+                                                 (return-call ctx expr f children stack nil))
+                                          :default (return-call ctx
+                                                                expr
+                                                                f children
+                                                                stack
+                                                                nil))]
+                              (t/attach-ast node [:call-direct f children stack]))
                             (if-let [op (:sci.impl/op (meta f))]
                               (case op
                                 :resolve-sym
