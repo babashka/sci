@@ -1948,6 +1948,8 @@
        (is (= 2.0 (eval* "(aget (double-array [1 2]) (int 1))"))))
      (testing "aget on a nested array takes two indices"
        (is (= :x (eval* "(aget (into-array [(object-array [1]) (object-array [:x])]) 1 0)"))))
+     (testing "an index outside the int range throws"
+       (is (thrown-with-msg? Exception #"integer overflow" (eval* "(aget (long-array 2) 4294967296)"))))
      (testing "an index past the end throws with the index and the length"
        (is (thrown-with-msg? Exception #"Index 5 out of bounds for length 2" (eval* "(aget (double-array 2) 5)"))))))
 
