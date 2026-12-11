@@ -1989,6 +1989,21 @@
 
 #?(:cljd nil
    :clj
+   (deftest nary-arithmetic-test
+     (testing "+, -, * and / with three or more arguments fold from the left"
+       (is (= [6 -4 24 1/8 6.5 0.25]
+              (eval* "(let [a 1 b 2 c 3 d 4 x 1.5] [(+ a b c) (- a b c) (* a b c d) (/ a b d) (+ x b c) (/ x b c)])"))))
+     (testing "max and min with three or more arguments"
+       (is (= [4 1 2.5] (eval* "(let [a 1 b 2.5 c 4] [(max a b c) (min a b c) (max a b)])"))))
+     (testing "- with one argument negates"
+       (is (= [-1 -1.5] (eval* "(let [a 1 x 1.5] [(- a) (- x)])"))))
+     (testing "/ on doubles throws on a zero divisor"
+       (is (thrown-with-msg? Exception #"Divide by zero" (eval* "(let [x 1.5 z 0.0] (/ x z))"))))
+     (testing "apply takes any number of arguments"
+       (is (= 10 (eval* "(apply + 1 2 [3 4])"))))))
+
+#?(:cljd nil
+   :clj
    (deftest clojure-version-test
      (is (str/ends-with? (sci/eval-string "(clojure-version)") "SCI"))
      (is (str/ends-with? (:qualifier (sci/eval-string "*clojure-version*"))

@@ -56,6 +56,11 @@
 
 (declare analyze analyze-children analyze-call return-call return-map)
 
+#?(:clj
+   (defn- nary-inlined? [f]
+     (or (identical? f +) (identical? f *) (identical? f -)
+         (identical? f /) (identical? f max) (identical? f min))))
+
 ;;;; Constant children
 
 ;; A constant child carries its value at analysis time, so a consumer can read
@@ -1717,6 +1722,7 @@
                                 'clojure.core/zero? '^:long ^:double clojure.lang.Numbers/isZero
                                 'clojure.core/pos? '^:long ^:double clojure.lang.Numbers/isPos
                                 'clojure.core/neg? '^:long ^:double clojure.lang.Numbers/isNeg
+                                'clojure.core/- '^:long ^:double clojure.lang.Numbers/minus
                                 'clojure.core/nil? 'nil?
                                 'clojure.core/not 'not}
                                :cljs
@@ -2355,6 +2361,12 @@
                           (let [rest-forms #?(:cljd (desugar-named-args (rest expr))
                                               :default (rest expr))]
                            (if-let [f (:sci.impl/inlined f-meta)]
+                            (if #?(:clj (and (> (count rest-forms) 2) (nary-inlined? f))
+                                   :default false)
+                              ;; (+ a b c) becomes (+ (+ a b) c), as the :inline of these vars does
+                              (let [head (first expr)
+                                    [a b & more] rest-forms]
+                                (analyze ctx (with-meta (list* head (with-meta (list head a b) m) more) m)))
                             (let [children (analyze-args ctx rest-forms)
                                   stack (utils/stack-frame m f-meta)
                                   node (return-call ctx
@@ -2362,7 +2374,7 @@
                                                     f children
                                                     stack
                                                     nil)]
-                              (t/attach-ast node [:call-direct f children stack]))
+                              (t/attach-ast node [:call-direct f children stack])))
                             (if-let [op (:sci.impl/op (meta f))]
                               (case op
                                 :resolve-sym
