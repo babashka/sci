@@ -2361,7 +2361,7 @@
                           (let [rest-forms #?(:cljd (desugar-named-args (rest expr))
                                               :default (rest expr))]
                            (if-let [f (:sci.impl/inlined f-meta)]
-                            (if #?(:clj (and (> (count rest-forms) 2) (nary-inlined? f))
+                            (if #?(:clj (and (< 2 (count rest-forms) 17) (nary-inlined? f))
                                    :default false)
                               ;; (+ a b c) becomes (+ (+ a b) c), as the :inline of these vars does
                               (let [head (first expr)

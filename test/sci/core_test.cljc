@@ -2000,7 +2000,16 @@
      (testing "/ on doubles throws on a zero divisor"
        (is (thrown-with-msg? Exception #"Divide by zero" (eval* "(let [x 1.5 z 0.0] (/ x z))"))))
      (testing "apply takes any number of arguments"
-       (is (= 10 (eval* "(apply + 1 2 [3 4])"))))))
+       (is (= 10 (eval* "(apply + 1 2 [3 4])"))))
+     (testing "+ with 16, 17 and 1000 arguments"
+       (is (= [16 17 1000]
+              (eval* (str "(let [x 1] [(+ " (str/join " " (repeat 16 "x")) ") (+ " (str/join " " (repeat 17 "x"))
+                          ") (+ " (str/join " " (repeat 1000 "x")) ")])")))))
+     (testing "+ adds the first two arguments before it evaluates the third"
+       (is (= [nil 1]
+              (eval* "(let [a (atom []) f (fn [x] (swap! a conj x) x)] (try (+ (f nil) (f 1) (f 2)) (catch Exception _ @a)))"))))
+     (testing "- with one argument throws on overflow"
+       (is (thrown-with-msg? Exception #"long overflow" (eval* "(let [x -9223372036854775808] (- x))"))))))
 
 #?(:cljd nil
    :clj

@@ -170,7 +170,7 @@ Before this change `(+ a b c)` evaluated its arguments and invoked the core
 fn, which takes the variadic arity and reduces over a seq.
 
 On `:clj` the analyzer now rewrites a call of `+`, `-`, `*`, `/`, `max` or
-`min` with three or more arguments to nested two-argument calls,
+`min` with 3 to 16 arguments to nested two-argument calls,
 `(+ (+ a b) c)`, and analyzes that. The `:inline` of these vars in Clojure
 does the same. The inner call is a computed argument of the outer one, so
 both go through the specialized paths. `(- a)` is in the one-argument table
@@ -180,6 +180,13 @@ with `Numbers/minus`.
 evaluated first. The order is the one of compiled Clojure.
 
 `apply`, `map` and other uses of the fn as a value are unchanged.
+
+A call with 17 or more arguments keeps the variadic core fn. Each folded
+argument adds a level of recursion in `analyze` and in the nodes at run
+time. Without the limit `(+ x x ...)` overflowed the stack at about 675
+arguments.
+
+`+'`, `-'` and `*'` are not folded.
 
 Table entries for two-argument `/`, `max` and `min` were built and left
 out. They gained 5% on a `(/ x 3.0)` loop and 3% on a `max` and `min` loop
@@ -193,28 +200,29 @@ rounds, 3 builds per side. Each cell is the range over the builds, in ms:
 
 | Workload | master | branch |
 |---|---|---|
-| `(+ acc i 1 2)` loop, 1M | 54.8 to 55.0 | 22.5 to 22.9 |
-| `(+ (* x 0.5 0.9) 1.0 0.25)` loop, 1M | 69.2 to 70.9 | 29.1 to 29.5 |
-| `(+ acc (count v) (get m :a))` loop, 1M | 53.3 to 55.4 | 40.5 to 41.3 |
-| helitorus compute, 900 rings | 6.46 to 6.49 | 5.70 to 5.72 |
-| `(- x)` loop, 1M | 15.4 to 15.6 | 12.4 to 12.7 |
-| `(/ x 3.0)` loop, 1M | 26.9 to 27.4 | 27.0 to 27.8 |
-| `(max (min i 500000) x)` loop, 1M | 30.2 to 30.5 | 30.4 to 31.3 |
-| inc loop, 3M | 29.2 | 29.1 to 30.6 |
-
-The master column and the branch column come from two runs. Each run
-compared one side with a variant that had the `/`, `max` and `min` entries.
+| `(+ acc i 1 2)` loop, 1M | 54.9 to 55.1 | 22.6 to 22.8 |
+| `(+ (* x 0.5 0.9) 1.0 0.25)` loop, 1M | 69.3 to 71.4 | 28.9 to 29.4 |
+| `(+ acc (count v) (get m :a))` loop, 1M | 53.6 to 55.1 | 40.6 to 41.4 |
+| helitorus compute, 900 rings | 6.49 to 6.53 | 5.65 to 5.67 |
+| `(- x)` loop, 1M | 15.4 to 15.7 | 12.4 to 12.6 |
+| `(/ x 3.0)` loop, 1M | 26.9 to 27.4 | 27.0 to 27.6 |
+| `(max (min i 500000) x)` loop, 1M | 30.3 to 31.1 | 30.4 to 30.9 |
+| fib 27 | 12.5 to 12.9 | 12.5 to 12.8 |
+| inc loop, 3M | 29.1 to 29.5 | 29.0 to 30.6 |
+| assoc and str loop, 200k | 16.4 to 17.5 | 17.2 to 17.7 |
 
 JVM, Clojure 1.12, one JVM per workload and side, min of 3 interleaved
-rounds, in ms, measured with the `/`, `max` and `min` entries:
+rounds, in ms:
 
 | Workload | master | branch | master, direct linking | branch, direct linking |
 |---|---|---|---|---|
-| `(+ acc i 1 2)` loop, 1M | 22.1 | 9.7 | 23.5 | 9.6 |
-| `(+ (* x 0.5 0.9) 1.0 0.25)` loop, 1M | 37.4 | 18.6 | 37.0 | 17.1 |
+| `(+ acc i 1 2)` loop, 1M | 22.8 | 9.6 | 23.3 | 9.6 |
+| `(+ (* x 0.5 0.9) 1.0 0.25)` loop, 1M | 37.8 | 18.9 | 36.4 | 17.9 |
 | `(- x)` loop, 1M | 2.7 | 2.7 | 2.7 | 2.6 |
-| `(+ (* i 2) (- acc i))` loop, 1M | 4.2 | 4.2 | 4.1 | 4.2 |
-| inc loop, 3M | 4.8 | 5.1 | 4.6 | 4.7 |
+| `(+ (* i 2) (- acc i))` loop, 1M | 4.2 | 4.2 | 4.0 | 4.1 |
+| inc loop, 3M | 4.6 | 4.7 | 4.9 | 4.6 |
+
+Both tables were measured before the limit of 16 arguments was added.
 
 ## Which argument types occur
 
