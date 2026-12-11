@@ -1,7 +1,8 @@
 # ADR 0023: Long and Double fast paths in arithmetic call nodes
 
 Status: Long path accepted (2026-12-05). Double path accepted (2026-12-10),
-after a rejection on 2026-12-05. Integer path open.
+after a rejection on 2026-12-05. Computed arguments accepted (2026-12-10).
+Integer path open.
 
 ## Context
 
@@ -93,9 +94,75 @@ rounds, 3 builds per side. Each cell is the range over the builds, in ms:
 The windowed example at 900 rings went from 60 to 67 fps, compute 10.9 to
 8.4 ms per frame.
 
-The guard applies to calls whose arguments are locals or constants. A call
-with a computed argument, such as `(+ (* a b) c)`, still goes through the
-core fn.
+## Computed arguments
+
+Before this change the static calls and both guards applied to calls whose
+arguments are locals or constants. A call with a computed argument, such as
+`(+ (* a b) c)`, evaluated its arguments and invoked the core fn.
+
+`gen-return-call` now emits two maps on `:clj`, `spec-arg-fns-1` and
+`spec-arg-fns-2`. Each maps a specialized core fn to a fn of that arity
+with the same static call and guards as the other node shapes. For a call
+with a computed argument, analysis replaces the core fn with the fn from the
+map. The node is the generic one.
+
+Two other designs were built and measured:
+
+- `specialize-computed-args` generated one node class per specialized fn
+  for this shape. It cost 115 compilation units and 99 KB of file size.
+- One switch fn per arity, a `case` over the specialized fns, called from a
+  new node with a code. It cost 12 compilation units and 16,528 bytes. On
+  the JVM the `(+ (* i 2) (- acc i))` loop went from 4.2 to 7.1 ms when
+  sci is compiled without direct linking, because the node calls the
+  switch fn through its var. With the switch fn in a local hinted
+  `IFn$LOOO` the loop took 4.9 ms.
+
+The fns in a map cost 42 compilation units. The code area goes from 32.19
+to 32.20 MB and the file grows by 16,576 bytes, the same on all three
+builds.
+
+The switch for the two older node shapes made the image 50 KB smaller than
+master and the plain `inc` loop 20% slower, 29.8 to 36.0 ms. Those shapes
+keep their per-fn nodes.
+
+Native bb, GraalVM 25.0.4, against sci `8da0599b`, min of 3 interleaved
+rounds, 3 builds per side. Each cell is the range over the builds, in ms:
+
+| Workload | master | branch |
+|---|---|---|
+| helitorus compute, 900 rings | 7.80 to 7.95 | 6.49 to 6.52 |
+| helitorus draw, raylib stubbed | 3.03 to 3.04 | 2.70 to 2.71 |
+| `(+ (* x 0.999) (* y 0.001))` loop, doubles, 1M | 44.5 to 45.5 | 34.4 to 35.0 |
+| `(+ (* i 2) (- acc i))` loop, longs, 1M | 25.0 to 25.2 | 20.9 to 21.0 |
+| `(+ acc (* i 0.5))` loop, long with double, 1M | 29.6 to 30.4 | 25.2 to 25.5 |
+| `(reduce (fn [a x] (+ a (* x 2))) 0 (range 1000000))` | 18.0 to 18.1 | 13.8 to 14.2 |
+| `(+ acc (first s))` seq walk, 1M | 31.1 to 31.5 | 26.5 to 27.2 |
+| `(+ acc (mm x))` multimethod loop, 500k | 21.5 to 21.9 | 18.4 to 19.1 |
+| fib 27 | 14.2 to 14.3 | 12.6 to 12.8 |
+| collatz to 30k | 93.5 to 94.8 | 91.1 to 92.4 |
+| `(+ acc (count v) (get m :a))` loop, 1M | 53.1 to 55.8 | 53.6 to 55.6 |
+| `(+ x 1.5)` loop, 3M | 42.8 to 43.0 | 42.6 to 43.1 |
+| `(< x 3000000.0)` loop, 3M | 35.3 to 35.4 | 35.2 to 35.4 |
+| `(* x 1.0000001)` and `(- y x)` loop, 3M | 53.8 to 54.0 | 54.2 to 55.6 |
+| inc loop, 3M | 29.1 to 29.2 | 29.2 |
+| assoc and str loop, 200k | 16.9 to 17.7 | 16.4 to 17.6 |
+| ratio `+` loop, 300k | 49.1 to 49.4 | 48.4 to 49.2 |
+
+The `count` and `get` row has its computed arguments in a three-argument
+`+` and is flat. The six rows after it contain no specialized call with a
+computed argument and are controls.
+
+JVM, Clojure 1.12, one JVM per workload and side, min of 3 interleaved
+rounds, in ms. The gain is in the native image only:
+
+| Workload | master | branch | master, direct linking | branch, direct linking |
+|---|---|---|---|---|
+| `(+ (* i 2) (- acc i))` loop, longs, 1M | 4.2 | 4.2 | 4.2 | 4.2 |
+| `(+ (* x 0.999) (* y 0.001))` loop, doubles, 1M | 10.9 | 10.9 | 11.0 | 10.8 |
+| fib 25 | 3.4 | 3.1 | 3.2 | 2.9 |
+| inc loop, 3M | 4.8 | 4.6 | 4.6 | 4.8 |
+
+bb's `script/run_lib_tests` passes on a native bb built from the branch.
 
 ## Which argument types occur
 
@@ -146,6 +213,9 @@ Source scan with edamame over 5,250 non-test files of 130 libraries in
 
 Double/Double: accepted on 2026-12-10, see "The Double path". Rejected on
 2026-12-05 on an estimate of 10 KB of code area for 0.3% of calls.
+
+Computed arguments: accepted on 2026-12-10 as one fn per specialized fn and
+arity, see "Computed arguments".
 
 Long with Double: not now. 1.1M of the 1.9M mixed calls are `*`, which points
 at a few hot loops in the test suites. Mixed `=` must stay generic in any

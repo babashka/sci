@@ -1973,6 +1973,22 @@
 
 #?(:cljd nil
    :clj
+   (deftest computed-argument-arithmetic-test
+     (testing "a core call with computed arguments returns the same value as with locals"
+       (is (= [3 3.5 -1 true false true 1 2 false true]
+              (eval* "(let [f (fn [x] x)]
+                        [(+ (f 1) (f 2)) (+ (f 1) (f 2.5)) (- (f 1) 2) (< (f 1) (f 2)) (= (f :a) :b)
+                         (not (f nil)) (get (f {:a 1}) :a) (inc (f 1)) (nil? (f 1)) (zero? (f 0))])"))))
+     (testing "a non-number argument throws"
+       (is (thrown-with-msg? Exception #"cannot be cast" (eval* "(let [f (fn [x] x)] (+ (f :a) 1))"))))
+     (testing "a core call with computed arguments skips the core fn"
+       (let [e (try (sci/eval-string "(let [f (fn [x] x)] (+ (f :a) 1))") (catch Exception e e))
+             frames (map #(.getClassName ^StackTraceElement %) (.getStackTrace ^Throwable (or (ex-cause e) e)))]
+         (is (some #{"clojure.lang.Numbers"} frames))
+         (is (not-any? #{"clojure.core$_PLUS_"} frames))))))
+
+#?(:cljd nil
+   :clj
    (deftest clojure-version-test
      (is (str/ends-with? (sci/eval-string "(clojure-version)") "SCI"))
      (is (str/ends-with? (:qualifier (sci/eval-string "*clojure-version*"))
