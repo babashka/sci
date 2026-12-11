@@ -1761,17 +1761,17 @@
                                 'cljs.core/== 'cljs.core/==
                                 'cljs.core/= 'cljs.core/=
                                 'cljs.core/get 'cljs.core/get}))
-          long-call (fn [static-sym i arg-fn]
-                      (let [vs (map (fn [j] (symbol (str "v" j))) (range i))
-                            boxed `(~static-sym ~@vs)]
-                        `(let [~@(mapcat (fn [v j] [v (arg-fn j)]) vs (range i))]
-                           (if (and ~@(map (fn [v] `(instance? Long ~v)) vs))
-                             (~static-sym ~@(map (fn [v] `(.longValue ~(with-meta v {:tag 'java.lang.Long}))) vs))
-                             ~(if (:double (meta static-sym))
-                                `(if (and ~@(map (fn [v] `(instance? Double ~v)) vs))
-                                   (~static-sym ~@(map (fn [v] `(.doubleValue ~(with-meta v {:tag 'java.lang.Double}))) vs))
-                                   ~boxed)
-                                boxed)))))
+          maybe-prim-call (fn [static-sym i arg-fn]
+                            (let [vs (map (fn [j] (symbol (str "v" j))) (range i))
+                                  boxed `(~static-sym ~@vs)]
+                              `(let [~@(mapcat (fn [v j] [v (arg-fn j)]) vs (range i))]
+                                 (if (and ~@(map (fn [v] `(instance? Long ~v)) vs))
+                                   (~static-sym ~@(map (fn [v] `(.longValue ~(with-meta v {:tag 'java.lang.Long}))) vs))
+                                   ~(if (:double (meta static-sym))
+                                      `(if (and ~@(map (fn [v] `(instance? Double ~v)) vs))
+                                         (~static-sym ~@(map (fn [v] `(.doubleValue ~(with-meta v {:tag 'java.lang.Double}))) vs))
+                                         ~boxed)
+                                      boxed)))))
           ;; one fn per specialized fn and arity for call nodes with computed arguments
           gen-arg-fns (fn [spec-fns i]
                         (let [params (mapv (fn [j] (symbol (str "a" j))) (range i))]
@@ -1779,7 +1779,7 @@
                              ~(into {} (map (fn [[f-sym static-sym]]
                                               [f-sym `(fn ~params
                                                         ~(if (:long (meta static-sym))
-                                                           (long-call static-sym i params)
+                                                           (maybe-prim-call static-sym i params)
                                                            `(~static-sym ~@params)))])
                                             spec-fns)))))
           gen-specs (fn [spec-fns i arg-fn]
@@ -1787,7 +1787,7 @@
                                 [f-sym
                                  `(sci.impl.types/->Node
                                    (try ~(if (:long (meta static-sym))
-                                           (long-call static-sym i arg-fn)
+                                           (maybe-prim-call static-sym i arg-fn)
                                            `(~static-sym ~@(map arg-fn (range i))))
                                         ~catch-clause)
                                    ~'stack)])
