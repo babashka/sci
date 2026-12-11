@@ -1411,6 +1411,42 @@
           ([arr idx idx2 & idxv]
            (apply aset* (aget ^objects arr idx) idx2 idxv))))
 
+#?(:cljd nil :clj (def ^:private doubles-class (Class/forName "[D")))
+#?(:cljd nil :clj (def ^:private ints-class (Class/forName "[I")))
+#?(:cljd nil :clj (def ^:private longs-class (Class/forName "[J")))
+#?(:cljd nil :clj (def ^:private floats-class (Class/forName "[F")))
+#?(:cljd nil :clj (def ^:private bytes-class (Class/forName "[B")))
+#?(:cljd nil :clj (def ^:private chars-class (Class/forName "[C")))
+#?(:cljd nil :clj (def ^:private shorts-class (Class/forName "[S")))
+#?(:cljd nil :clj (def ^:private booleans-class (Class/forName "[Z")))
+#?(:cljd nil :clj (def ^:private ^Class objects-class (Class/forName "[Ljava.lang.Object;")))
+
+#?(:cljd nil :clj (def ^:private generic-aget aget))
+
+#?(:cljd nil :clj (defn aget*
+          "Returns the value at the index/indices. Works on Java arrays of all
+           types."
+          ([arr idx]
+           (let [long? (instance? Long idx)]
+             (if (or long? (instance? Integer idx))
+               (let [i (if long?
+                         (clojure.lang.RT/intCast (.longValue ^Long idx))
+                         (.intValue ^Integer idx))
+                     c (class arr)]
+                 (cond (identical? c doubles-class) (aget ^doubles arr i)
+                       (identical? c ints-class) (aget ^ints arr i)
+                       (identical? c longs-class) (aget ^longs arr i)
+                       (.isInstance objects-class arr) (aget ^objects arr i)
+                       (identical? c bytes-class) (aget ^bytes arr i)
+                       (identical? c chars-class) (aget ^chars arr i)
+                       (identical? c floats-class) (aget ^floats arr i)
+                       (identical? c shorts-class) (aget ^shorts arr i)
+                       (identical? c booleans-class) (aget ^booleans arr i)
+                       :else (generic-aget arr idx)))
+               (generic-aget arr idx))))
+          ([arr idx & idxs]
+           (apply aget* (aget* arr idx) idxs))))
+
 #?(:cljs (defn js-in [k obj]
            (js/Reflect.has obj k)))
 
@@ -1639,7 +1675,9 @@
          :cljs ['set-validator! (copy-core-var set-validator!)
                 'get-validator (copy-core-var get-validator)])
      'aclone (copy-core-var aclone)
-     'aget (copy-core-var aget)
+     'aget #?(:cljd (copy-core-var aget)
+              :clj (copy-var aget* clojure-core-ns {:name 'aget :inlined aget*})
+              :default (copy-core-var aget))
      'alias (copy-var sci-alias clojure-core-ns {:name 'alias})
      'all-ns (copy-var sci-all-ns clojure-core-ns {:name 'all-ns})
      'alter-meta! #?(:cljd (new-var 'alter-meta! sci.impl.utils/alter-meta!* clojure-core-ns)
