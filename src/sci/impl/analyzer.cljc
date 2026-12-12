@@ -54,7 +54,7 @@
 (defn- throw-error-with-location [msg node]
   (utils/throw-error-with-location msg node {:phase "analysis"}))
 
-(declare analyze analyze-children analyze-call return-call return-map)
+(declare analyze analyze-children analyze-call return-call return-map binding-call-node)
 
 #?(:clj
    (defn- nary-inlined? [f]
@@ -1684,14 +1684,6 @@
 
 ;;;; End vars
 
-(defn return-binding-call
-  [ctx expr idx f analyzed-children stack]
-  (let [idx (int idx)
-        node (return-call ctx expr f analyzed-children stack
-                          (fn [_ctx bindings _f]
-                            (aget #?(:cljd ^List bindings :default ^objects bindings) idx)))]
-    (t/attach-ast node [:call-bind idx analyzed-children stack])))
-
 ;; NOTE: there is a small perf win (about 3%) when checking if all
 ;; analyzed-children are EvalFn and then using those fns directly. See
 ;; inline-evals branch.
@@ -1897,6 +1889,27 @@
          ~@#?(:cljd nil
               :default (macros/? :clj [(gen-arg-fns spec-fns-1 1) (gen-arg-fns spec-fns-2 2)]
                                  :cljs nil))
+         (defn ~'binding-call-node
+           ~'[idx analyzed-children stack]
+           (let [~'fidx (int ~'idx)]
+             (case (count ~'analyzed-children)
+               ~@(mapcat (fn [[i binds]]
+                           (let [f-expr `(aget ~(with-meta 'bindings #?(:cljd {:tag 'List} :default {:tag 'objects}))
+                                               ~'fidx)
+                                 node (fn [arg-fn]
+                                        `(sci.impl.types/->Node
+                                          (try (~f-expr ~@(map arg-fn (range i))) ~catch-clause)
+                                          ~'stack))]
+                             [i `(let ~binds
+                                   ~(if (<= 1 i 2)
+                                      `(if ~(all-bindings? i)
+                                         (let ~(vec (mapcat (fn [j] [(symbol (str "bidx" j)) (get-idx j)])
+                                                            (range i)))
+                                           ~(node aget-expr))
+                                         ~(node eval-arg))
+                                      (node eval-arg)))]))
+                         (take 5 let-bindings))
+               nil)))
          (defn ~'return-call
            ~'[_ctx expr f analyzed-children stack wrap]
            (let [node#
@@ -1927,6 +1940,18 @@
                tag# (with-meta {:tag tag#}))))))))
 
 (gen-return-call)
+
+(defn return-binding-call
+  [ctx expr idx f analyzed-children stack]
+  (let [idx (int idx)
+        node (or (when-let [node (binding-call-node idx analyzed-children stack)]
+                   (if-let [tag (:tag (meta expr))]
+                     (with-meta node {:tag tag})
+                     node))
+                 (return-call ctx expr f analyzed-children stack
+                              (fn [_ctx bindings _f]
+                                (aget #?(:cljd ^List bindings :default ^objects bindings) idx))))]
+    (t/attach-ast node [:call-bind idx analyzed-children stack])))
 
 (defn analyze-quote [_ctx expr]
   (when-not (= 2 (count expr))

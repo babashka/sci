@@ -356,6 +356,16 @@
   (is (= {:a 1} (sci/eval-string "(defn foo [& {:keys [a]}] {:a a}) (foo :a 1)")))
   (is (= {:a 1} (sci/eval-string "(defn foo [& {:keys [a]}] {:a a}) (foo {:a 1})"))))
 
+(deftest local-call-test
+  (testing "a local in call position takes 0 to 5 arguments"
+    (is (= [0 1 3 6 10 15]
+           (eval* "(let [f + a 1 b 2] [(f) (f a) (f a b) (f a b 3) (f a b 3 4) (f a b 3 4 5)])"))))
+  (testing "a local in call position takes computed arguments"
+    (is (= [2 4] (eval* "(let [f + a 1] [(f (inc a)) (f (inc a) (inc a))])"))))
+  (testing "calling a local with the value nil throws"
+    (is (thrown? #?(:cljd Object :clj Exception :cljs js/Error)
+                 (eval* "(let [f nil a 1] (f a))")))))
+
 (deftest resolve-test
   (is (thrown-with-msg?
        #?(:cljd cljd.core/ExceptionInfo :clj Exception :cljs js/Error) #"x"
