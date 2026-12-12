@@ -34,6 +34,7 @@ SCI is used in [babashka](https://github.com/babashka/babashka),
 - Speed up core calls with computed arguments such as `(+ (* a b) c)` in a GraalVM native image (1.2x to 1.3x on arithmetic loops in babashka)
 - Speed up `+`, `-`, `*`, `/`, `max` and `min` with 3 to 16 arguments on the JVM (about 2.4x on arithmetic loops in babashka)
 - Speed up `-` with one argument in a GraalVM native image (about 1.2x)
+- Speed up `/` with a double argument in a GraalVM native image (about 1.7x on a loop of divisions in babashka)
 - Speed up `aget` on primitive and object arrays on the JVM (about 4x on a loop of `aget` calls)
 - Speed up calls to a local fn with up to 4 arguments, such as `(f x)` with `f` a parameter (about 1.2x on a loop of such calls in babashka)
 - Include the index and the array length in the message of an out-of-bounds `aget`

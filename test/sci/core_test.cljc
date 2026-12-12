@@ -2001,7 +2001,17 @@
               (eval* "(let [a 1.5 n ##NaN] [(< a n) (> a n) (== n n)])"))))
      (testing "a double combines with a long"
        (is (= [2.5 3.0 true false true]
-              (eval* "(let [a 1.5 c 1] [(+ a c) (* 2 a) (< c a) (= c 1.0) (== c 1.0)])"))))))
+              (eval* "(let [a 1.5 c 1] [(+ a c) (* 2 a) (< c a) (= c 1.0) (== c 1.0)])"))))
+     (testing "/ with a double returns a double"
+       (is (= [0.6 0.75 2.0 3.0]
+              (eval* "(let [a 1.5 b 2.5 c 2 d 3] [(/ a b) (/ a c) (/ d a) (/ (+ a a) (- c 1))])"))))
+     (testing "/ with a double throws on a zero divisor"
+       (is (thrown-with-msg? Exception #"Divide by zero" (eval* "(let [x 1.5 z 0] (/ x z))")))
+       (is (thrown-with-msg? Exception #"Divide by zero" (eval* "(let [x 1 z 0.0] (/ x z))")))
+       (is (thrown-with-msg? Exception #"Divide by zero" (eval* "(let [x 1.5] (/ (+ x x) (- x x)))"))))
+     (testing "/ with ##NaN returns ##NaN"
+       (is (= [false false]
+              (eval* "(let [n ##NaN z 0.0 a 1.5 r1 (/ n z) r2 (/ a n)] [(== r1 r1) (== r2 r2)])"))))))
 
 #?(:cljd nil
    :clj

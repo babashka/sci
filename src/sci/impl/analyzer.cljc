@@ -1745,6 +1745,7 @@
                                {'clojure.core/+ '^:long ^:double clojure.lang.Numbers/add
                                 'clojure.core/- '^:long ^:double clojure.lang.Numbers/minus
                                 'clojure.core/* '^:long ^:double clojure.lang.Numbers/multiply
+                                'clojure.core// '^:div clojure.lang.Numbers/divide
                                 'clojure.core/unchecked-add '^:long ^:double clojure.lang.Numbers/unchecked_add
                                 'clojure.core/unchecked-subtract '^:long ^:double clojure.lang.Numbers/unchecked_minus
                                 'clojure.core/unchecked-multiply '^:long ^:double clojure.lang.Numbers/unchecked_multiply
@@ -1782,23 +1783,44 @@
                                          (~static-sym ~@(map (fn [v] `(.doubleValue ~(with-meta v {:tag 'java.lang.Double}))) vs))
                                          ~boxed)
                                       boxed)))))
+          div-call (fn [static-sym arg-fn]
+                     (let [boxed `(~static-sym ~'v0 ~'v1)
+                           dbl (fn [v] `(.doubleValue ~(with-meta v {:tag 'java.lang.Double})))
+                           lng (fn [v] `(.longValue ~(with-meta v {:tag 'java.lang.Long})))]
+                       `(let [~'v0 ~(arg-fn 0)
+                              ~'v1 ~(arg-fn 1)]
+                          (if (instance? Double ~'v1)
+                            (let [~'d1 ~(dbl 'v1)]
+                              (if (== 0.0 ~'d1)
+                                ~boxed
+                                (if (instance? Double ~'v0)
+                                  (~static-sym ~(dbl 'v0) ~'d1)
+                                  (if (instance? Long ~'v0)
+                                    (~static-sym (double ~(lng 'v0)) ~'d1)
+                                    ~boxed))))
+                            (if (and (instance? Double ~'v0) (instance? Long ~'v1))
+                              (let [~'l1 ~(lng 'v1)]
+                                (if (== 0 ~'l1)
+                                  ~boxed
+                                  (~static-sym ~(dbl 'v0) (double ~'l1))))
+                              ~boxed)))))
+          prim-call (fn [static-sym i arg-fn]
+                      (cond (:long (meta static-sym)) (maybe-prim-call static-sym i arg-fn)
+                            (:div (meta static-sym)) (div-call static-sym arg-fn)
+                            :else `(~static-sym ~@(map arg-fn (range i)))))
           ;; one fn per specialized fn and arity for call nodes with computed arguments
           gen-arg-fns (fn [spec-fns i]
                         (let [params (mapv (fn [j] (symbol (str "a" j))) (range i))]
                           `(def ~(symbol (str "spec-arg-fns-" i))
                              ~(into {} (map (fn [[f-sym static-sym]]
                                               [f-sym `(fn ~params
-                                                        ~(if (:long (meta static-sym))
-                                                           (maybe-prim-call static-sym i params)
-                                                           `(~static-sym ~@params)))])
+                                                        ~(prim-call static-sym i params))])
                                             spec-fns)))))
           gen-specs (fn [spec-fns i arg-fn]
                       (mapcat (fn [[f-sym static-sym]]
                                 [f-sym
                                  `(sci.impl.types/->Node
-                                   (try ~(if (:long (meta static-sym))
-                                           (maybe-prim-call static-sym i arg-fn)
-                                           `(~static-sym ~@(map arg-fn (range i))))
+                                   (try ~(prim-call static-sym i arg-fn)
                                         ~catch-clause)
                                    ~'stack)])
                               spec-fns))
