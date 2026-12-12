@@ -35,6 +35,7 @@ SCI is used in [babashka](https://github.com/babashka/babashka),
 - Speed up `+`, `-`, `*`, `/`, `max` and `min` with 3 to 16 arguments on the JVM (about 2.4x on arithmetic loops in babashka)
 - Speed up `-` with one argument in a GraalVM native image (about 1.2x)
 - Speed up `aget` on primitive and object arrays on the JVM (about 4x on a loop of `aget` calls)
+- Speed up calls to a local fn with up to 4 arguments, such as `(f x)` with `f` a parameter (about 1.2x on a loop of such calls in babashka)
 - Include the index and the array length in the message of an out-of-bounds `aget`
 - Throw "Can't have 2 overloads with same arity" for a fn with two fixed arities of the same count
 - Throw "Can't have fixed arity function with more params than variadic function" for `(fn ([a b] 1) ([a & r] 2))`
