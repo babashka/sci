@@ -2566,9 +2566,10 @@
                     (recur (+ i 2))))
              true))))
 
-     (defn- keyword-map-node [^objects template]
-       (let [n (alength template)]
-         ;; Even slots hold the keys, odd slots the value nodes.
+     (defn- keyword-map-node [^objects nodes]
+       (let [n (alength nodes)
+             ;; Even slots hold the keys, odd slots the value nodes.
+             template (aclone nodes)]
          (loop [i 0]
            (when (< i n)
              (aset template i (.x ^sci.impl.types.ConstantNode (aget template i)))
@@ -2585,16 +2586,19 @@
               (rethrow-with-location-of-node ctx bindings e this)))
           nil)))
 
-     (defn- map-node [analyzed-children create]
-       (let [^objects nodes (object-array analyzed-children)
-             n (alength nodes)]
-         (if (and (<= n 16) (distinct-keywords? nodes))
-           (keyword-map-node nodes)
-           (sci.impl.types/->Node
-            (try (create (interop/eval-args ctx bindings nodes n))
-                 (catch Throwable e
-                   (rethrow-with-location-of-node ctx bindings e this)))
-            nil))))))
+     (defn- map-node [^objects nodes create]
+       (let [n (alength nodes)]
+         (sci.impl.types/->Node
+          (try (create (interop/eval-args ctx bindings nodes n))
+               (catch Throwable e
+                 (rethrow-with-location-of-node ctx bindings e this)))
+          nil)))
+
+     (defn- non-constant-map-node [analyzed-children]
+       (let [^objects nodes (object-array analyzed-children)]
+         (cond (< 16 (alength nodes)) (map-node nodes create-hash-map)
+               (distinct-keywords? nodes) (keyword-map-node nodes)
+               :else (map-node nodes create-array-map))))))
 
 #?(:cljs
    (defn- vector-fn
@@ -2644,10 +2648,7 @@
         analyzed-map (if const?
                        (->constant const-val)
                        #?(:cljd (return-map ctx expr analyzed-children)
-                          :clj (map-node analyzed-children
-                                             (if (<= (count analyzed-children) 16)
-                                               create-array-map
-                                               create-hash-map))
+                          :clj (non-constant-map-node analyzed-children)
                           :cljs (return-map ctx expr analyzed-children)))
         analyzed-meta (when m (analyze ctx m))
         ret (if analyzed-meta

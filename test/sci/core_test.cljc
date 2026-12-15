@@ -1822,7 +1822,7 @@
     (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :default Exception) #"boom"
                           (eval* "(let [x 1] {:a x :b (throw (ex-info \"boom\" {}))})"))))
   #?(:clj
-     (testing "8 keyword entries return an array map"
+     (testing "a map with 8 keyword keys is a PersistentArrayMap"
        (is (instance? clojure.lang.PersistentArrayMap
                       (eval* "(let [x 1] {:a x :b x :c x :d x :e x :f x :g x :h x})"))))))
 
