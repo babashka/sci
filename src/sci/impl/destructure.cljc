@@ -251,7 +251,18 @@
         (destructure-error (str "Unsupported binding key: " (ffirst kwbs)))
         (reduce process-entry [] bents)))))
 
+(defn simple-bindings? [bindings]
+  (when (vector? bindings)
+    (let [n (count bindings)]
+      (loop [i 0]
+        (or (= i n)
+            (and (< i n)
+                 (symbol? (nth bindings i))
+                 (recur (+ i 2))))))))
+
 (defn destructure
   ([b] (destructure b nil))
   ([b loc]
-   (destructure* b loc)))
+   (if (simple-bindings? b)
+     b
+     (destructure* b loc))))
