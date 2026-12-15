@@ -1806,6 +1806,26 @@
   (testing "This is an implementation detail of Clojure, but we use it to check if we really create hash-maps here"
     (is (false? (eval* "(= (range 100) (keys (zipmap (range 100) (range 100))))"))))))
 
+(deftest keyword-map-test
+  (testing "a map with keyword keys and computed values keeps the key order"
+    (is (= [[:a :b :c] [1 2 3]] (eval* "(let [x 1 m {:a x :b (inc x) :c (+ x 2)}] [(keys m) (vals m)])"))))
+  (testing "each evaluation returns a new map"
+    (is (= [{:a 1 :b 1} {:a 2 :b 2}] (eval* "(let [f (fn [x] {:a x :b x})] [(f 1) (f 2)])"))))
+  (testing "values evaluate from left to right"
+    (is (= [1 2] (eval* "(let [a (atom [])] {:a (swap! a conj 1) :b (swap! a conj 2)} @a)"))))
+  (testing "a quoted keyword equal to another key throws Duplicate key"
+    (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :default Exception) #"Duplicate key"
+                          (eval* "(let [x 1] {(quote :a) x :a 2})"))))
+  (testing "a map with metadata keeps the metadata"
+    (is (= {:m true} (eval* "(let [x 1] (meta ^{:m true} {:a x}))"))))
+  (testing "an exception in a value propagates"
+    (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :default Exception) #"boom"
+                          (eval* "(let [x 1] {:a x :b (throw (ex-info \"boom\" {}))})"))))
+  #?(:clj
+     (testing "8 keyword entries return an array map"
+       (is (instance? clojure.lang.PersistentArrayMap
+                      (eval* "(let [x 1] {:a x :b x :c x :d x :e x :f x :g x :h x})"))))))
+
 #?(:cljd nil
    :clj
    (deftest merge-opts-test

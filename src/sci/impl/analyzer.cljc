@@ -2550,14 +2550,51 @@
      (defn- create-hash-map [^objects kvs]
        (clojure.lang.PersistentHashMap/createWithCheck kvs))
 
+     (defn- distinct-keywords? [^objects nodes]
+       ;; Compares each key with the earlier ones, cheaper than a set for eight keys.
+       (let [n (alength nodes)]
+         (loop [i 0]
+           (if (< i n)
+             (let [node (aget nodes i)
+                   k (when (instance? sci.impl.types.ConstantNode node)
+                       (.x ^sci.impl.types.ConstantNode node))]
+               (and (keyword? k)
+                    (loop [j 0]
+                      (or (== j i)
+                          (and (not (identical? k (.x ^sci.impl.types.ConstantNode (aget nodes j))))
+                               (recur (+ j 2)))))
+                    (recur (+ i 2))))
+             true))))
+
+     (defn- keyword-map-node [^objects template]
+       (let [n (alength template)]
+         ;; Even slots hold the keys, odd slots the value nodes.
+         (loop [i 0]
+           (when (< i n)
+             (aset template i (.x ^sci.impl.types.ConstantNode (aget template i)))
+             (recur (+ i 2))))
+         (sci.impl.types/->Node
+          (try
+            (let [^objects kvs (aclone template)]
+              (loop [i 1]
+                (when (< i n)
+                  (aset kvs i (t/eval (aget kvs i) ctx bindings))
+                  (recur (+ i 2))))
+              (clojure.lang.PersistentArrayMap. kvs))
+            (catch Throwable e
+              (rethrow-with-location-of-node ctx bindings e this)))
+          nil)))
+
      (defn- map-node [analyzed-children create]
        (let [^objects nodes (object-array analyzed-children)
              n (alength nodes)]
-         (sci.impl.types/->Node
-          (try (create (interop/eval-args ctx bindings nodes n))
-               (catch Throwable e
-                 (rethrow-with-location-of-node ctx bindings e this)))
-          nil)))))
+         (if (and (<= n 16) (distinct-keywords? nodes))
+           (keyword-map-node nodes)
+           (sci.impl.types/->Node
+            (try (create (interop/eval-args ctx bindings nodes n))
+                 (catch Throwable e
+                   (rethrow-with-location-of-node ctx bindings e this)))
+            nil))))))
 
 #?(:cljs
    (defn- vector-fn
