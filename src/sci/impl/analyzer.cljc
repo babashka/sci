@@ -2550,29 +2550,13 @@
      (defn- create-hash-map [^objects kvs]
        (clojure.lang.PersistentHashMap/createWithCheck kvs))
 
-     (defn- distinct-keywords? [^objects nodes]
-       ;; Compares each key with the earlier ones, cheaper than a set for eight keys.
-       (let [n (alength nodes)]
-         (loop [i 0]
-           (if (< i n)
-             (let [node (aget nodes i)
-                   k (when (instance? sci.impl.types.ConstantNode node)
-                       (.x ^sci.impl.types.ConstantNode node))]
-               (and (keyword? k)
-                    (loop [j 0]
-                      (or (== j i)
-                          (and (not (identical? k (.x ^sci.impl.types.ConstantNode (aget nodes j))))
-                               (recur (+ j 2)))))
-                    (recur (+ i 2))))
-             true))))
-
-     (defn- keyword-map-node [^objects nodes]
+     (defn- keyword-map-node [children ^objects nodes]
        (let [n (alength nodes)
              ;; Even slots hold the keys, odd slots the value nodes.
              template (aclone nodes)]
          (loop [i 0]
            (when (< i n)
-             (aset template i (.x ^sci.impl.types.ConstantNode (aget template i)))
+             (aset template i (nth children i))
              (recur (+ i 2))))
          (sci.impl.types/->Node
           (try
@@ -2594,10 +2578,10 @@
                  (rethrow-with-location-of-node ctx bindings e this)))
           nil)))
 
-     (defn- non-constant-map-node [analyzed-children]
+     (defn- non-constant-map-node [expr children analyzed-children]
        (let [^objects nodes (object-array analyzed-children)]
          (cond (< 16 (alength nodes)) (map-node nodes create-hash-map)
-               (distinct-keywords? nodes) (keyword-map-node nodes)
+               (every? keyword? (keys expr)) (keyword-map-node children nodes)
                :else (map-node nodes create-array-map))))))
 
 #?(:cljs
@@ -2648,7 +2632,7 @@
         analyzed-map (if const?
                        (->constant const-val)
                        #?(:cljd (return-map ctx expr analyzed-children)
-                          :clj (non-constant-map-node analyzed-children)
+                          :clj (non-constant-map-node expr children analyzed-children)
                           :cljs (return-map ctx expr analyzed-children)))
         analyzed-meta (when m (analyze ctx m))
         ret (if analyzed-meta
