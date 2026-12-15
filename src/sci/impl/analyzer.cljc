@@ -2550,14 +2550,39 @@
      (defn- create-hash-map [^objects kvs]
        (clojure.lang.PersistentHashMap/createWithCheck kvs))
 
-     (defn- map-node [analyzed-children create]
-       (let [^objects nodes (object-array analyzed-children)
-             n (alength nodes)]
+     (defn- keyword-map-node [children ^objects nodes]
+       (let [n (alength nodes)
+             ;; Even slots hold the keys, odd slots the value nodes.
+             template (aclone nodes)]
+         (loop [i 0]
+           (when (< i n)
+             (aset template i (nth children i))
+             (recur (+ i 2))))
+         (sci.impl.types/->Node
+          (try
+            (let [^objects kvs (aclone template)]
+              (loop [i 1]
+                (when (< i n)
+                  (aset kvs i (t/eval (aget kvs i) ctx bindings))
+                  (recur (+ i 2))))
+              (clojure.lang.PersistentArrayMap. kvs))
+            (catch Throwable e
+              (rethrow-with-location-of-node ctx bindings e this)))
+          nil)))
+
+     (defn- map-node [^objects nodes create]
+       (let [n (alength nodes)]
          (sci.impl.types/->Node
           (try (create (interop/eval-args ctx bindings nodes n))
                (catch Throwable e
                  (rethrow-with-location-of-node ctx bindings e this)))
-          nil)))))
+          nil)))
+
+     (defn- non-constant-map-node [expr children analyzed-children]
+       (let [^objects nodes (object-array analyzed-children)]
+         (cond (< 16 (alength nodes)) (map-node nodes create-hash-map)
+               (every? keyword? (keys expr)) (keyword-map-node children nodes)
+               :else (map-node nodes create-array-map))))))
 
 #?(:cljs
    (defn- vector-fn
@@ -2607,10 +2632,7 @@
         analyzed-map (if const?
                        (->constant const-val)
                        #?(:cljd (return-map ctx expr analyzed-children)
-                          :clj (map-node analyzed-children
-                                             (if (<= (count analyzed-children) 16)
-                                               create-array-map
-                                               create-hash-map))
+                          :clj (non-constant-map-node expr children analyzed-children)
                           :cljs (return-map ctx expr analyzed-children)))
         analyzed-meta (when m (analyze ctx m))
         ret (if analyzed-meta
