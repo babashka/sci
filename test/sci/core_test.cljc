@@ -366,6 +366,18 @@
     (is (thrown? #?(:cljd Object :clj Exception :cljs js/Error)
                  (eval* "(let [f nil a 1] (f a))")))))
 
+(deftest fn-frame-test
+  (testing "fns with 1 to 3 arguments and no other locals return their result"
+    (is (= [[2 3] 3 6] (eval* "[(mapv (fn [x] (inc x)) [1 2]) (reduce (fn [a b] (+ a b)) 0 [1 2]) ((fn [a b c] (+ a b c)) 1 2 3)]"))))
+  (testing "fns with 1 to 3 arguments read captured values and let locals"
+    (is (= [[11 12] 13 10] (eval* "(let [y 10] [(mapv (fn [x] (+ x y)) [1 2]) ((fn [a b] (+ a b y)) 1 2) ((fn [a b c] (let [d 4] (+ a b c d))) 1 2 3)])"))))
+  (testing "each call keeps its own arguments in returned closures and lazy seqs"
+    (is (= [[1 2 3] [[1] [2]]] (eval* "[(mapv #(%) (mapv (fn [x] (fn [] x)) [1 2 3])) (mapv (fn [x] (lazy-seq [x])) [1 2])]"))))
+  (testing "a named fn with 1 argument calls itself by its name"
+    (is (= :done (eval* "((fn foo [x] (if (pos? x) (foo (dec x)) :done)) 3)"))))
+  (testing "recursion and recur in a fn with 2 arguments return the result"
+    (is (= [55 55] (eval* "(defn fib [n m] (if (< n 2) n (+ (fib (- n 1) m) (fib (- n 2) m)))) [(fib 10 0) ((fn [n acc] (if (zero? n) acc (recur (dec n) (+ acc n)))) 10 0)]")))))
+
 (deftest resolve-test
   (is (thrown-with-msg?
        #?(:cljd cljd.core/ExceptionInfo :clj Exception :cljs js/Error) #"x"
