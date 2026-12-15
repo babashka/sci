@@ -373,6 +373,8 @@
     (is (= [[11 12] 13 10] (eval* "(let [y 10] [(mapv (fn [x] (+ x y)) [1 2]) ((fn [a b] (+ a b y)) 1 2) ((fn [a b c] (let [d 4] (+ a b c d))) 1 2 3)])"))))
   (testing "each call keeps its own arguments in returned closures and lazy seqs"
     (is (= [[1 2 3] [[1] [2]]] (eval* "[(mapv #(%) (mapv (fn [x] (fn [] x)) [1 2 3])) (mapv (fn [x] (lazy-seq [x])) [1 2])]"))))
+  (testing "a named fn with 1 argument calls itself by its name"
+    (is (= :done (eval* "((fn foo [x] (if (pos? x) (foo (dec x)) :done)) 3)"))))
   (testing "recursion and recur in a fn with 2 arguments return the result"
     (is (= [55 55] (eval* "(defn fib [n m] (if (< n 2) n (+ (fib (- n 1) m) (fib (- n 2) m)))) [(fib 10 0) ((fn [n acc] (if (zero? n) acc (recur (dec n) (+ acc n)))) 10 0)]")))))
 

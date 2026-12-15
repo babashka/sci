@@ -34,7 +34,7 @@
       :default
       (macros/?
        :clj (if (<= 1 n 3)
-              ;; Arities 1-3 always need a frame, so pick its allocation once per fn.
+              ;; Only arities 1-3 get the specialized fns, to limit the expanded code.
               `(if (and (nil? ~'enclosed->invocation) (= ~n ~'invoc-size))
                  (gen-fn ~n :exact)
                  (let [~'frame-size (long ~'invoc-size)]
@@ -66,6 +66,7 @@
                      ret#))))))))
      (let [fn-params (vec (repeatedly n gensym))
            varargs-param (when varargs (gensym))
+           ;; object-array calls RT.object_array(Object), which takes a boxed size or a seq.
            frame (case mode
                    :exact `(java.lang.reflect.Array/newInstance Object (int ~n))
                    :sized `(java.lang.reflect.Array/newInstance Object (int ~'frame-size))
