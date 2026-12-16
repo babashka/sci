@@ -14,6 +14,11 @@ SCI is used in [babashka](https://github.com/babashka/babashka),
 
 ### Enhancements / fixes
 
+- Speed up analysis of `let`, 1.1x to 1.3x on loading a `let` form and about 4% on loading honey.sql in babashka
+- Speed up calls to a var with up to 2 arguments on the JVM, such as `(f x)` with `f` a `defn`, 1.04x to 1.09x on loops of such calls in babashka
+- Speed up map literals with up to 8 keyword keys and computed values on the JVM, such as `{:id (:id row) :n (inc x)}` (1.2x to 2.3x on loops that build such maps in babashka)
+- Speed up calls to a fn with 1 to 3 arguments and no `&` rest argument on the JVM, such as `(reduce (fn [a b] (+ a b)) 0 xs)` (about 1.4x on that reduce in babashka)
+- Throw `ClassCastException` if a fn passed as a functional interface with a `boolean` method returns a non-boolean, e.g. `(.removeIf coll #{1 2})` ([CLJ-2997](https://clojure.atlassian.net/browse/CLJ-2997))
 - Fall back to the runtime class for interop if the hinted class lacks the member, e.g. `(.getMessage ^Object e)`
 - Allow `deftype`, `defrecord` and `reify` to implement `clojure.lang.IRef` on the JVM, for `add-watch`, `remove-watch`, `set-validator!` and `get-validator`
 - Add `set-validator!` and `get-validator` on the JVM and in CLJS
@@ -28,11 +33,22 @@ SCI is used in [babashka](https://github.com/babashka/babashka),
 - Throw "Can only recur from tail position" for `recur` in an `if` test, such as `(if (recur 1) 1 2)`
 - Fix `lazy-seq` in a recurring `loop` or fn reading the locals of a later iteration
 - Speed up map literals with non-constant keys or values (about 6x on the JVM)
+- Speed up arithmetic and comparisons on longs in a GraalVM native image (about 1.5x on arithmetic loops in babashka)
+- Speed up arithmetic and comparisons on doubles in a GraalVM native image (1.4x to 1.9x on arithmetic loops in babashka)
+- Speed up core calls with computed arguments such as `(+ (* a b) c)` in a GraalVM native image (1.2x to 1.3x on arithmetic loops in babashka)
+- Speed up `+`, `-`, `*`, `/`, `max` and `min` with 3 to 16 arguments on the JVM (about 2.4x on arithmetic loops in babashka)
+- Speed up `-` with one argument in a GraalVM native image (about 1.2x)
+- Speed up `/` with a double argument in a GraalVM native image (about 1.7x on a loop of divisions in babashka)
+- Speed up `aget` on primitive and object arrays on the JVM (about 4x on a loop of `aget` calls)
+- Speed up calls to a local fn with up to 4 arguments, such as `(f x)` with `f` a parameter (about 1.2x on a loop of such calls in babashka)
+- Include the index and the array length in the message of an out-of-bounds `aget`
 - Throw "Can't have 2 overloads with same arity" for a fn with two fixed arities of the same count
 - Throw "Can't have fixed arity function with more params than variadic function" for `(fn ([a b] 1) ([a & r] 2))`
 - Speed up map, vector and set literals with non-constant elements in CLJS (map and vector about 4x)
 - Speed up `swap!` and `swap-vals!` with extra args (about 3.5x on the JVM)
 - Fix `swap!` and `swap-vals!` with 3 or more extra args on a `deftype`, `defrecord` or `reify` of `IAtom` or `IAtom2`
+- Fix [babashka#2306](https://github.com/babashka/babashka/issues/2306): a var defined after a reader tag, or inside `#?`, gets the line of its form
+- Bump edamame to `1.6.45`
 
 ## 0.15.60
 

@@ -191,7 +191,19 @@
                           (let [~@(mapcat identity (repeat n ['x '(inc x)]))]
                             ~'x)))
                      (range 20))]
-      (is (= (range 20) (map #(sci/eval-form ctx %) forms))))))
+      (is (= (range 20) (map #(sci/eval-form ctx %) forms)))))
+  (testing "a binding shadows an earlier one in the same let"
+    (is (= [2 2] (eval* "(let [a 1 a (inc a) b a] [a b])"))))
+  (testing "a closure reads the first and last of 7 let locals, which span two let nodes"
+    (is (= [1 7] (eval* "(let [a 1 b 2 c 3 d 4 e 5 f 6 g 7] ((fn [] [a g])))"))))
+  (testing "plain names and destructuring mix in one let"
+    (is (= [1 2 3 4] (eval* "(let [a 1 [b c] [2 3] {:keys [d]} {:d 4}] [a b c d])"))))
+  #?(:clj
+     (testing "a type hint on a binding name applies to its value"
+       (is (= 3 (eval* "(let [^String s \"abc\" n (.length s)] n)")))))
+  (testing "destructure returns plain names unchanged, also with a trailing odd element or as a list"
+    (is (= '[[a 1 b 2] [a 1 b] [a 1 [x]] (a 1 b 2)]
+           (eval* "[(destructure '[a 1 b 2]) (destructure '[a 1 b]) (destructure '[a 1 [x]]) (destructure '(a 1 b 2))]")))))
 
 (deftest closure-test
   (testing "closure"
@@ -355,6 +367,48 @@
 (deftest defn-kwargs-test
   (is (= {:a 1} (sci/eval-string "(defn foo [& {:keys [a]}] {:a a}) (foo :a 1)")))
   (is (= {:a 1} (sci/eval-string "(defn foo [& {:keys [a]}] {:a a}) (foo {:a 1})"))))
+
+(deftest var-call-test
+  (testing "a var call with 0 to 2 arguments returns the result"
+    (is (= [42 2 3] (eval* "(defn k [] 42) (defn f [x] (inc x)) (defn g [x y] (+ x y)) [(k) (f 1) (g 1 2)]"))))
+  #?(:clj
+     (testing "on the JVM a var call with 1 to 3 arguments derefs the var after its arguments"
+       (is (= [[:new 1] [:new 1 2] [:new 1 2 3]]
+              (eval* "(defn f1 [a] [:old a]) (defn f2 [a b] [:old a b]) (defn f3 [a b c] [:old a b c])
+                      [(f1 (do (defn f1 [a] [:new a]) 1))
+                       (f2 (do (defn f2 [a b] [:new a b]) 1) 2)
+                       (f3 (do (defn f3 [a b c] [:new a b c]) 1) 2 3)]")))))
+  (testing "with-redefs replaces the value of a var call"
+    (is (= [:redef 1] (eval* "(defn g [x] [:g x]) (with-redefs [g (fn [x] [:redef x])] (g 1))"))))
+  (testing "a dynamic var call uses the thread binding"
+    (is (= 0 (eval* "(def ^:dynamic *h* inc) (binding [*h* dec] (*h* 1))"))))
+  (testing "a recursive var call returns the result"
+    (is (= :done (eval* "(defn r [n] (if (pos? n) (r (dec n)) :done)) (r 5)"))))
+  (testing "an exception in a var call propagates"
+    (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :default Exception) #"boom"
+                          (eval* "(defn t [x] (throw (ex-info \"boom\" {}))) (t 1)")))))
+
+(deftest local-call-test
+  (testing "a local in call position takes 0 to 5 arguments"
+    (is (= [0 1 3 6 10 15]
+           (eval* "(let [f + a 1 b 2] [(f) (f a) (f a b) (f a b 3) (f a b 3 4) (f a b 3 4 5)])"))))
+  (testing "a local in call position takes computed arguments"
+    (is (= [2 4] (eval* "(let [f + a 1] [(f (inc a)) (f (inc a) (inc a))])"))))
+  (testing "calling a local with the value nil throws"
+    (is (thrown? #?(:cljd Object :clj Exception :cljs js/Error)
+                 (eval* "(let [f nil a 1] (f a))")))))
+
+(deftest fn-frame-test
+  (testing "fns with 1 to 3 arguments and no other locals return their result"
+    (is (= [[2 3] 3 6] (eval* "[(mapv (fn [x] (inc x)) [1 2]) (reduce (fn [a b] (+ a b)) 0 [1 2]) ((fn [a b c] (+ a b c)) 1 2 3)]"))))
+  (testing "fns with 1 to 3 arguments read captured values and let locals"
+    (is (= [[11 12] 13 10] (eval* "(let [y 10] [(mapv (fn [x] (+ x y)) [1 2]) ((fn [a b] (+ a b y)) 1 2) ((fn [a b c] (let [d 4] (+ a b c d))) 1 2 3)])"))))
+  (testing "each call keeps its own arguments in returned closures and lazy seqs"
+    (is (= [[1 2 3] [[1] [2]]] (eval* "[(mapv #(%) (mapv (fn [x] (fn [] x)) [1 2 3])) (mapv (fn [x] (lazy-seq [x])) [1 2])]"))))
+  (testing "a named fn with 1 argument calls itself by its name"
+    (is (= :done (eval* "((fn foo [x] (if (pos? x) (foo (dec x)) :done)) 3)"))))
+  (testing "recursion and recur in a fn with 2 arguments return the result"
+    (is (= [55 55] (eval* "(defn fib [n m] (if (< n 2) n (+ (fib (- n 1) m) (fib (- n 2) m)))) [(fib 10 0) ((fn [n acc] (if (zero? n) acc (recur (dec n) (+ acc n)))) 10 0)]")))))
 
 (deftest resolve-test
   (is (thrown-with-msg?
@@ -1784,6 +1838,26 @@
   (testing "This is an implementation detail of Clojure, but we use it to check if we really create hash-maps here"
     (is (false? (eval* "(= (range 100) (keys (zipmap (range 100) (range 100))))"))))))
 
+(deftest keyword-map-test
+  (testing "a map with keyword keys and computed values keeps the key order"
+    (is (= [[:a :b :c] [1 2 3]] (eval* "(let [x 1 m {:a x :b (inc x) :c (+ x 2)}] [(keys m) (vals m)])"))))
+  (testing "each evaluation returns a new map"
+    (is (= [{:a 1 :b 1} {:a 2 :b 2}] (eval* "(let [f (fn [x] {:a x :b x})] [(f 1) (f 2)])"))))
+  (testing "values evaluate from left to right"
+    (is (= [1 2] (eval* "(let [a (atom [])] {:a (swap! a conj 1) :b (swap! a conj 2)} @a)"))))
+  (testing "a quoted keyword equal to another key throws Duplicate key"
+    (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :default Exception) #"Duplicate key"
+                          (eval* "(let [x 1] {(quote :a) x :a 2})"))))
+  (testing "a map with metadata keeps the metadata"
+    (is (= {:m true} (eval* "(let [x 1] (meta ^{:m true} {:a x}))"))))
+  (testing "an exception in a value propagates"
+    (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :default Exception) #"boom"
+                          (eval* "(let [x 1] {:a x :b (throw (ex-info \"boom\" {}))})"))))
+  #?(:clj
+     (testing "a map with 8 keyword keys is a PersistentArrayMap"
+       (is (instance? clojure.lang.PersistentArrayMap
+                      (eval* "(let [x 1] {:a x :b x :c x :d x :e x :f x :g x :h x})"))))))
+
 #?(:cljd nil
    :clj
    (deftest merge-opts-test
@@ -1931,6 +2005,28 @@
     (is (= 2 alen))
     (is type-eq))))
 
+#?(:cljd nil
+   :clj
+   (deftest aget-primitive-array-test
+     (testing "aget returns the boxed element of each primitive array type"
+       (is (= [2.0 2 2 2.0 2 2 \b false
+               (mapv (fn [c] (str "class java.lang." c))
+                     ["Double" "Integer" "Long" "Float" "Short" "Byte" "Character" "Boolean"])]
+              (eval* "(let [vs (mapv (fn [arr] (aget arr 1))
+                                     [(double-array [1 2]) (int-array [1 2]) (long-array [1 2]) (float-array [1 2])
+                                      (short-array [1 2]) (byte-array [1 2]) (char-array [\\a \\b]) (boolean-array [true false])])]
+                        (conj vs (mapv (fn [v] (str (class v))) vs)))"))))
+     (testing "aget on a String array returns the element"
+       (is (= "b" (eval* "(aget (into-array String [\"a\" \"b\"]) 1)"))))
+     (testing "aget takes an int index"
+       (is (= 2.0 (eval* "(aget (double-array [1 2]) (int 1))"))))
+     (testing "aget on a nested array takes two indices"
+       (is (= :x (eval* "(aget (into-array [(object-array [1]) (object-array [:x])]) 1 0)"))))
+     (testing "an index outside the int range throws"
+       (is (thrown-with-msg? Exception #"integer overflow" (eval* "(aget (long-array 2) 4294967296)"))))
+     (testing "an index past the end throws with the index and the length"
+       (is (thrown-with-msg? Exception #"Index 5 out of bounds for length 2" (eval* "(aget (double-array 2) 5)"))))))
+
 (deftest aclone-test
   (let [[eq a al b bl] (eval* "(let [a (into-array [1 2 3])
                             b (aclone a)]
@@ -1954,6 +2050,72 @@
                       (+ (int 1)
                          (aget an-array idx))))")]
     (is (= [1 2 3 4 5] mapped-array))))
+
+#?(:cljd nil
+   :clj
+   (deftest double-arithmetic-test
+     (testing "arithmetic on two doubles returns a double"
+       (is (= [4.0 -1.0 3.75 2.5 0.5]
+              (eval* "(let [a 1.5 b 2.5] [(+ a b) (- a b) (* a b) (inc a) (dec a)])"))))
+     (testing "comparisons on two doubles return a boolean"
+       (is (= [true false true false true false true false]
+              (eval* "(let [a 1.5 b 2.5] [(< a b) (> a b) (<= a b) (>= a b) (== a a) (zero? a) (pos? a) (neg? a)])"))))
+     (testing "##NaN compares false"
+       (is (= [false false false]
+              (eval* "(let [a 1.5 n ##NaN] [(< a n) (> a n) (== n n)])"))))
+     (testing "a double combines with a long"
+       (is (= [2.5 3.0 true false true]
+              (eval* "(let [a 1.5 c 1] [(+ a c) (* 2 a) (< c a) (= c 1.0) (== c 1.0)])"))))
+     (testing "/ with a double returns a double"
+       (is (= [0.6 0.75 2.0 3.0]
+              (eval* "(let [a 1.5 b 2.5 c 2 d 3] [(/ a b) (/ a c) (/ d a) (/ (+ a a) (- c 1))])"))))
+     (testing "/ with a double throws on a zero divisor"
+       (is (thrown-with-msg? Exception #"Divide by zero" (eval* "(let [x 1.5 z 0] (/ x z))")))
+       (is (thrown-with-msg? Exception #"Divide by zero" (eval* "(let [x 1 z 0.0] (/ x z))")))
+       (is (thrown-with-msg? Exception #"Divide by zero" (eval* "(let [x 1.5] (/ (+ x x) (- x x)))"))))
+     (testing "/ with ##NaN returns ##NaN"
+       (is (= [false false]
+              (eval* "(let [n ##NaN z 0.0 a 1.5 r1 (/ n z) r2 (/ a n)] [(== r1 r1) (== r2 r2)])"))))))
+
+#?(:cljd nil
+   :clj
+   (deftest computed-argument-arithmetic-test
+     (testing "a core call with computed arguments returns the same value as with locals"
+       (is (= [3 3.5 -1 true false true 1 2 false true]
+              (eval* "(let [f (fn [x] x)]
+                        [(+ (f 1) (f 2)) (+ (f 1) (f 2.5)) (- (f 1) 2) (< (f 1) (f 2)) (= (f :a) :b)
+                         (not (f nil)) (get (f {:a 1}) :a) (inc (f 1)) (nil? (f 1)) (zero? (f 0))])"))))
+     (testing "a non-number argument throws"
+       (is (thrown-with-msg? Exception #"cannot be cast" (eval* "(let [f (fn [x] x)] (+ (f :a) 1))"))))
+     (testing "a core call with computed arguments skips the core fn"
+       (let [e (try (sci/eval-string "(let [f (fn [x] x)] (+ (f :a) 1))") (catch Exception e e))
+             frames (map #(.getClassName ^StackTraceElement %) (.getStackTrace ^Throwable (or (ex-cause e) e)))]
+         (is (some #{"clojure.lang.Numbers"} frames))
+         (is (not-any? #{"clojure.core$_PLUS_"} frames))))))
+
+#?(:cljd nil
+   :clj
+   (deftest nary-arithmetic-test
+     (testing "+, -, * and / with three or more arguments fold from the left"
+       (is (= [6 -4 24 1/8 6.5 0.25]
+              (eval* "(let [a 1 b 2 c 3 d 4 x 1.5] [(+ a b c) (- a b c) (* a b c d) (/ a b d) (+ x b c) (/ x b c)])"))))
+     (testing "max and min with three or more arguments"
+       (is (= [4 1 2.5] (eval* "(let [a 1 b 2.5 c 4] [(max a b c) (min a b c) (max a b)])"))))
+     (testing "- with one argument negates"
+       (is (= [-1 -1.5] (eval* "(let [a 1 x 1.5] [(- a) (- x)])"))))
+     (testing "/ on doubles throws on a zero divisor"
+       (is (thrown-with-msg? Exception #"Divide by zero" (eval* "(let [x 1.5 z 0.0] (/ x z))"))))
+     (testing "apply takes any number of arguments"
+       (is (= 10 (eval* "(apply + 1 2 [3 4])"))))
+     (testing "+ with 16, 17 and 1000 arguments"
+       (is (= [16 17 1000]
+              (eval* (str "(let [x 1] [(+ " (str/join " " (repeat 16 "x")) ") (+ " (str/join " " (repeat 17 "x"))
+                          ") (+ " (str/join " " (repeat 1000 "x")) ")])")))))
+     (testing "+ adds the first two arguments before it evaluates the third"
+       (is (= [nil 1]
+              (eval* "(let [a (atom []) f (fn [x] (swap! a conj x) x)] (try (+ (f nil) (f 1) (f 2)) (catch Exception _ @a)))"))))
+     (testing "- with one argument throws on overflow"
+       (is (thrown-with-msg? Exception #"long overflow" (eval* "(let [x -9223372036854775808] (- x))"))))))
 
 #?(:cljd nil
    :clj

@@ -55,6 +55,23 @@
   (utils/throw-error-with-location msg node {:phase "analysis"}))
 
 (declare analyze analyze-children analyze-call return-call return-map)
+#?(:cljd nil :clj (declare binding-call-node))
+
+#?(:clj
+   (defn- nary-inlined? [f]
+     (or (identical? f +) (identical? f *) (identical? f -)
+         (identical? f /) (identical? f max) (identical? f min))))
+
+#?(:clj
+   (defn- return-nary-call
+     "Returns the node of (f a b c ...) as nested two-argument calls, (f (f a b) c)."
+     [ctx expr f children stack]
+     (let [n (count children)]
+       (loop [i 2
+              node (return-call ctx nil f [(nth children 0) (nth children 1)] stack nil)]
+         (let [end? (= (inc i) n)
+               node (return-call ctx (when end? expr) f [node (nth children i)] stack nil)]
+           (if end? node (recur (inc i) node)))))))
 
 ;;;; Constant children
 
@@ -720,64 +737,54 @@
                                             ob (count iden->invoke-idx))))))))]
     (get (:syms (get-in new-cb parents)) ob)))
 
+(defn analyze-let-bindings [ctx bv]
+  (let [n (count bv)]
+    (loop [i 0 ctx ctx nodes [] idxs []]
+      (if (< (inc i) n)
+        (let [binding-name (nth bv i)
+              binding-value (nth bv (inc i))
+              #?@(:cljs [this-as-binding?
+                         (identical? fns/this-as-sentinel binding-value)])
+              m (meta binding-value)
+              t (when m (:tag m))
+              binding-name (if t (vary-meta binding-name assoc :tag t) binding-name)
+              new-iden (gensym)
+              idx (update-parents ctx (:closure-bindings ctx) new-iden)
+              _ #?(:cljs (when this-as-binding?
+                           (when-let [ta (:this-as ctx)]
+                             (vreset! ta idx)))
+                   :default nil)
+              v #?(:cljs (if this-as-binding?
+                           (sci.impl.types/->Node (aget ^objects bindings idx) nil)
+                           (analyze ctx binding-value))
+                   :default (analyze ctx binding-value))
+              ;; Propagate inferred tag from analyzed value to binding name
+              #?@(:clj [name-tag (-> binding-name meta :tag)
+                        binding-tag (or name-tag (-> v meta :tag))
+                        binding-name (if (and binding-tag (not name-tag))
+                                       (vary-meta binding-name assoc :tag binding-tag)
+                                       binding-name)])
+              ctx (assoc ctx :iden->invoke-idx (assoc (:iden->invoke-idx ctx) new-iden idx))
+              ctx (assoc ctx :bindings (-> (:bindings ctx)
+                                           (dissoc binding-name)
+                                           (assoc binding-name new-iden)))]
+          (recur (+ i 2) ctx (conj nodes v) (conj idxs idx)))
+        [ctx nodes idxs]))))
+
 (defn analyze-let*
-  [ctx expr destructured-let-bindings exprs]
-  (if (> (count destructured-let-bindings)
-         10)
+  [ctx expr bv exprs]
+  (cond
+    (not (vector? bv)) (recur ctx expr (vec bv) exprs)
+    (> (count bv) 10)
     (analyze-let* ctx expr
-                  (take 10 destructured-let-bindings)
-                  [(with-meta
-                     (list* 'let* (vec (drop 10 destructured-let-bindings))
-                            exprs)
-                     (meta expr))])
+                  (subvec bv 0 10)
+                  [(with-meta (list* 'let* (subvec bv 10) exprs) (meta expr))])
+    :else
     (let [rt (recur-target ctx)
           ctx (without-recur-target ctx)
           stack (utils/make-stack (meta expr) true)
-          [ctx let-nodes idens]
-          (reduce
-           (fn [[ctx let-nodes idens] [binding-name binding-value]]
-             (let [#?@(:cljs [this-as-binding?
-                              (identical? fns/this-as-sentinel binding-value)])
-                   m (meta binding-value)
-                   t (when m (:tag m))
-                   binding-name (if t (vary-meta binding-name
-                                                 assoc :tag t)
-                                    binding-name)
-                   new-iden (gensym)
-                   cb (:closure-bindings ctx)
-                   idx (update-parents ctx cb new-iden)
-                   _ #?(:cljd nil
-                        :cljs (when this-as-binding?
-                                (when-let [ta (:this-as ctx)]
-                                  (vreset! ta idx)))
-                        :clj nil)
-                   v #?(:cljd (analyze ctx binding-value)
-                        :clj (analyze ctx binding-value)
-                        :cljs (if this-as-binding?
-                                (sci.impl.types/->Node
-                                 (aget #?(:cljd ^List bindings :default ^objects bindings) idx)
-                                 nil)
-                                (analyze ctx binding-value)))
-                   ;; Propagate inferred tag from analyzed value to binding name
-                   #?@(:clj [name-tag (-> binding-name meta :tag)
-                             binding-tag (or name-tag (-> v meta :tag))
-                             binding-name (if (and binding-tag (not name-tag))
-                                            (vary-meta binding-name assoc :tag binding-tag)
-                                            binding-name)])
-                   iden->invoke-idx (:iden->invoke-idx ctx)
-                   iden->invoke-idx (assoc iden->invoke-idx new-iden idx)
-                   ctx (assoc ctx :iden->invoke-idx iden->invoke-idx)]
-               [(update ctx :bindings #(-> %
-                                           (dissoc binding-name)
-                                           (assoc binding-name new-iden)))
-                (conj let-nodes v)
-                (conj idens new-iden)]))
-           [ctx [] []]
-           (partition 2 destructured-let-bindings))
+          [ctx let-nodes idxs] (analyze-let-bindings ctx bv)
           body (return-do (with-recur-target ctx rt) expr exprs)
-          iden->invoke-idx (:iden->invoke-idx ctx)
-          idxs (mapv iden->invoke-idx idens)
-          ;; (prn :params params :idens idens :idxs idxs)
           node (case (count idxs)
         0 (sci.impl.types/->Node
            (t/eval body ctx bindings)
@@ -1668,14 +1675,6 @@
 
 ;;;; End vars
 
-(defn return-binding-call
-  [ctx expr idx f analyzed-children stack]
-  (let [idx (int idx)
-        node (return-call ctx expr f analyzed-children stack
-                          (fn [_ctx bindings _f]
-                            (aget #?(:cljd ^List bindings :default ^objects bindings) idx)))]
-    (t/attach-ast node [:call-bind idx analyzed-children stack])))
-
 ;; NOTE: there is a small perf win (about 3%) when checking if all
 ;; analyzed-children are EvalFn and then using those fns directly. See
 ;; inline-evals branch.
@@ -1695,9 +1694,25 @@
           eval-arg (fn [j]
                      `(t/eval ~(symbol (str "arg" j)) ~'ctx ~'bindings))
           gen-node (fn [i arg-fn]
-                     `(sci.impl.types/->Node
-                       (try (~'f ~@(map arg-fn (range i))) ~catch-clause)
-                       ~'stack))
+                     (let [args (mapv arg-fn (range i))
+                           node (fn [call]
+                                  `(sci.impl.types/->Node
+                                    (try ~call ~catch-clause)
+                                    ~'stack))
+                           generic (node `(~'f ~@args))]
+                       #?(:cljd generic
+                          :default
+                          (macros/?
+                           :clj (if (<= 1 i 2)
+                                  ;; Deref after the arguments, as Var.invoke does for every arity.
+                                  (let [v (with-meta 'f {:tag 'sci.lang.Var})
+                                        vs (vec (repeatedly i gensym))]
+                                    `(if (instance? sci.lang.Var ~'f)
+                                       ~(node `(let [~@(interleave vs args)]
+                                                 ((.deref ~v) ~@vs)))
+                                       ~generic))
+                                  generic)
+                           :cljs generic))))
           idx-expr (fn [sym]
                      #?(:cljd `(.-idx ~(with-meta sym {:tag 'sci.impl.types/BindingNode}))
                         :default
@@ -1710,13 +1725,14 @@
           spec-fns-1 #?(:cljd nil
                         :default
                         (macros/? :clj
-                               {'clojure.core/inc 'clojure.lang.Numbers/inc
-                                'clojure.core/dec 'clojure.lang.Numbers/dec
-                                'clojure.core/unchecked-inc 'clojure.lang.Numbers/unchecked_inc
-                                'clojure.core/unchecked-dec 'clojure.lang.Numbers/unchecked_dec
-                                'clojure.core/zero? 'clojure.lang.Numbers/isZero
-                                'clojure.core/pos? 'clojure.lang.Numbers/isPos
-                                'clojure.core/neg? 'clojure.lang.Numbers/isNeg
+                               {'clojure.core/inc '^:long ^:double clojure.lang.Numbers/inc
+                                'clojure.core/dec '^:long ^:double clojure.lang.Numbers/dec
+                                'clojure.core/unchecked-inc '^:long ^:double clojure.lang.Numbers/unchecked_inc
+                                'clojure.core/unchecked-dec '^:long ^:double clojure.lang.Numbers/unchecked_dec
+                                'clojure.core/zero? '^:long ^:double clojure.lang.Numbers/isZero
+                                'clojure.core/pos? '^:long ^:double clojure.lang.Numbers/isPos
+                                'clojure.core/neg? '^:long ^:double clojure.lang.Numbers/isNeg
+                                'clojure.core/- '^:long ^:double clojure.lang.Numbers/minus
                                 'clojure.core/nil? 'nil?
                                 'clojure.core/not 'not}
                                :cljs
@@ -1732,19 +1748,20 @@
           spec-fns-2 #?(:cljd nil
                         :default
                         (macros/? :clj
-                               {'clojure.core/+ 'clojure.lang.Numbers/add
-                                'clojure.core/- 'clojure.lang.Numbers/minus
-                                'clojure.core/* 'clojure.lang.Numbers/multiply
-                                'clojure.core/unchecked-add 'clojure.lang.Numbers/unchecked_add
-                                'clojure.core/unchecked-subtract 'clojure.lang.Numbers/unchecked_minus
-                                'clojure.core/unchecked-multiply 'clojure.lang.Numbers/unchecked_multiply
+                               {'clojure.core/+ '^:long ^:double clojure.lang.Numbers/add
+                                'clojure.core/- '^:long ^:double clojure.lang.Numbers/minus
+                                'clojure.core/* '^:long ^:double clojure.lang.Numbers/multiply
+                                'clojure.core// '^:div clojure.lang.Numbers/divide
+                                'clojure.core/unchecked-add '^:long ^:double clojure.lang.Numbers/unchecked_add
+                                'clojure.core/unchecked-subtract '^:long ^:double clojure.lang.Numbers/unchecked_minus
+                                'clojure.core/unchecked-multiply '^:long ^:double clojure.lang.Numbers/unchecked_multiply
                                 'clojure.core/rem 'clojure.lang.Numbers/remainder
-                                'clojure.core/< 'clojure.lang.Numbers/lt
-                                'clojure.core/> 'clojure.lang.Numbers/gt
-                                'clojure.core/<= 'clojure.lang.Numbers/lte
-                                'clojure.core/>= 'clojure.lang.Numbers/gte
-                                'clojure.core/== 'clojure.lang.Numbers/equiv
-                                'clojure.core/= 'clojure.lang.Util/equiv
+                                'clojure.core/< '^:long ^:double clojure.lang.Numbers/lt
+                                'clojure.core/> '^:long ^:double clojure.lang.Numbers/gt
+                                'clojure.core/<= '^:long ^:double clojure.lang.Numbers/lte
+                                'clojure.core/>= '^:long ^:double clojure.lang.Numbers/gte
+                                'clojure.core/== '^:long ^:double clojure.lang.Numbers/equiv
+                                'clojure.core/= '^:long clojure.lang.Util/equiv
                                 'clojure.core/get 'clojure.lang.RT/get}
                                :cljs
                                {'cljs.core/+ 'cljs.core/+
@@ -1761,11 +1778,55 @@
                                 'cljs.core/== 'cljs.core/==
                                 'cljs.core/= 'cljs.core/=
                                 'cljs.core/get 'cljs.core/get}))
+          maybe-prim-call (fn [static-sym i arg-fn]
+                            (let [vs (map (fn [j] (symbol (str "v" j))) (range i))
+                                  boxed `(~static-sym ~@vs)]
+                              `(let [~@(mapcat (fn [v j] [v (arg-fn j)]) vs (range i))]
+                                 (if (and ~@(map (fn [v] `(instance? Long ~v)) vs))
+                                   (~static-sym ~@(map (fn [v] `(.longValue ~(with-meta v {:tag 'java.lang.Long}))) vs))
+                                   ~(if (:double (meta static-sym))
+                                      `(if (and ~@(map (fn [v] `(instance? Double ~v)) vs))
+                                         (~static-sym ~@(map (fn [v] `(.doubleValue ~(with-meta v {:tag 'java.lang.Double}))) vs))
+                                         ~boxed)
+                                      boxed)))))
+          div-call (fn [static-sym arg-fn]
+                     (let [boxed `(~static-sym ~'v0 ~'v1)
+                           dbl (fn [v] `(.doubleValue ~(with-meta v {:tag 'java.lang.Double})))
+                           lng (fn [v] `(.longValue ~(with-meta v {:tag 'java.lang.Long})))]
+                       `(let [~'v0 ~(arg-fn 0)
+                              ~'v1 ~(arg-fn 1)]
+                          (if (instance? Double ~'v1)
+                            (let [~'d1 ~(dbl 'v1)]
+                              (if (== 0.0 ~'d1)
+                                ~boxed
+                                (if (instance? Double ~'v0)
+                                  (~static-sym ~(dbl 'v0) ~'d1)
+                                  (if (instance? Long ~'v0)
+                                    (~static-sym (double ~(lng 'v0)) ~'d1)
+                                    ~boxed))))
+                            (if (and (instance? Double ~'v0) (instance? Long ~'v1))
+                              (let [~'l1 ~(lng 'v1)]
+                                (if (== 0 ~'l1)
+                                  ~boxed
+                                  (~static-sym ~(dbl 'v0) (double ~'l1))))
+                              ~boxed)))))
+          prim-call (fn [static-sym i arg-fn]
+                      (cond (:long (meta static-sym)) (maybe-prim-call static-sym i arg-fn)
+                            (:div (meta static-sym)) (div-call static-sym arg-fn)
+                            :else `(~static-sym ~@(map arg-fn (range i)))))
+          ;; one fn per specialized fn and arity for call nodes with computed arguments
+          gen-arg-fns (fn [spec-fns i]
+                        (let [params (mapv (fn [j] (symbol (str "a" j))) (range i))]
+                          `(def ~(symbol (str "spec-arg-fns-" i))
+                             ~(into {} (map (fn [[f-sym static-sym]]
+                                              [f-sym `(fn ~params
+                                                        ~(prim-call static-sym i params))])
+                                            spec-fns)))))
           gen-specs (fn [spec-fns i arg-fn]
                       (mapcat (fn [[f-sym static-sym]]
                                 [f-sym
                                  `(sci.impl.types/->Node
-                                   (try (~static-sym ~@(map arg-fn (range i)))
+                                   (try ~(prim-call static-sym i arg-fn)
                                         ~catch-clause)
                                    ~'stack)])
                               spec-fns))
@@ -1837,7 +1898,15 @@
                                                ;; For arity 1, constants get folded at analysis time
                                                ;; (e.g. (inc 1) -> 2), so the condp is dead code.
                                                bc-specs (when (and spec-fns (> i 1))
-                                                          (gen-specs spec-fns i bc-arg-expr))]
+                                                          (gen-specs spec-fns i bc-arg-expr))
+                                               eval-node #?(:cljd (gen-node i eval-arg)
+                                                            :default
+                                                            (macros/? :clj
+                                                                      (if spec-fns
+                                                                        `(let [~'f (get ~(symbol (str "spec-arg-fns-" i)) ~'f ~'f)]
+                                                                           ~(gen-node i eval-arg))
+                                                                        (gen-node i eval-arg))
+                                                                      :cljs (gen-node i eval-arg)))]
                                            (if spec-fns
                                              `(if ~(all-bindings? i)
                                                 ~(gen-fused-node i fused-specs)
@@ -1847,41 +1916,84 @@
                                                         (condp identical? ~'f
                                                           ~@bc-specs
                                                           ~(gen-node i bc-arg-expr)))
-                                                      ~(gen-node i eval-arg))
-                                                   (gen-node i eval-arg)))
+                                                      ~eval-node)
+                                                   eval-node))
                                              `(if ~(all-bindings? i)
                                                 ~(gen-fused-node i nil)
-                                                ~(gen-node i eval-arg))))))]
-      `(defn ~'return-call
-         ~'[_ctx expr f analyzed-children stack wrap]
-         (let [node#
+                                                ~(gen-node i eval-arg))))))
+          binding-call-defn
+          `(defn ~'binding-call-node
+             ~'[idx analyzed-children stack]
+             (let [~'fidx (int ~'idx)]
                (case (count ~'analyzed-children)
-                 ~@(concat
-                    (mapcat (fn [[i binds]]
-                              [i `(let ~binds
-                                    (if ~'wrap
-                                      (sci.impl.types/->Node
-                                       (try
-                                         ((~'wrap ~'ctx ~'bindings ~'f)
-                                          ~@(map eval-arg (range i)))
-                                         ~catch-clause)
-                                       ~'stack)
-                                      ~(if (pos? i)
-                                         (gen-specialized-or-general i)
-                                         (gen-node i eval-arg))))])
-                            let-bindings)
-                    `[(if ~'wrap
-                        (sci.impl.types/->Node
-                         (eval/fn-call ~'ctx ~'bindings (~'wrap ~'ctx ~'bindings ~'f) ~'analyzed-children)
-                         ~'stack)
-                        (sci.impl.types/->Node
-                         (eval/fn-call ~'ctx ~'bindings ~'f ~'analyzed-children)
-                         ~'stack))]))
-               tag# ~'(:tag (meta expr))]
-           (cond-> node#
-             tag# (with-meta {:tag tag#})))))))
+                 ~@(mapcat (fn [[i binds]]
+                             (let [f-expr `(aget ~(with-meta 'bindings #?(:cljd {:tag 'List} :default {:tag 'objects}))
+                                                 ~'fidx)
+                                   node (fn [arg-fn]
+                                          `(sci.impl.types/->Node
+                                            (try (~f-expr ~@(map arg-fn (range i))) ~catch-clause)
+                                            ~'stack))]
+                               [i `(let ~binds
+                                     ~(if (<= 1 i 2)
+                                        `(if ~(all-bindings? i)
+                                           (let ~(vec (mapcat (fn [j] [(symbol (str "bidx" j)) (get-idx j)])
+                                                              (range i)))
+                                             ~(node aget-expr))
+                                           ~(node eval-arg))
+                                        (node eval-arg)))]))
+                           (take 5 let-bindings))
+                 nil)))]
+      `(do
+         ~@#?(:cljd nil
+              :default (macros/? :clj [(gen-arg-fns spec-fns-1 1) (gen-arg-fns spec-fns-2 2)]
+                                 :cljs nil))
+         ~@#?(:cljd nil
+              :default (macros/? :clj [binding-call-defn]
+                                 :cljs nil))
+         (defn ~'return-call
+           ~'[_ctx expr f analyzed-children stack wrap]
+           (let [node#
+                 (case (count ~'analyzed-children)
+                   ~@(concat
+                      (mapcat (fn [[i binds]]
+                                [i `(let ~binds
+                                      (if ~'wrap
+                                        (sci.impl.types/->Node
+                                         (try
+                                           ((~'wrap ~'ctx ~'bindings ~'f)
+                                            ~@(map eval-arg (range i)))
+                                           ~catch-clause)
+                                         ~'stack)
+                                        ~(if (pos? i)
+                                           (gen-specialized-or-general i)
+                                           (gen-node i eval-arg))))])
+                              let-bindings)
+                      `[(if ~'wrap
+                          (sci.impl.types/->Node
+                           (eval/fn-call ~'ctx ~'bindings (~'wrap ~'ctx ~'bindings ~'f) ~'analyzed-children)
+                           ~'stack)
+                          (sci.impl.types/->Node
+                           (eval/fn-call ~'ctx ~'bindings ~'f ~'analyzed-children)
+                           ~'stack))]))
+                 tag# ~'(:tag (meta expr))]
+             (cond-> node#
+               tag# (with-meta {:tag tag#}))))))))
 
 (gen-return-call)
+
+(defn return-binding-call
+  [ctx expr idx f analyzed-children stack]
+  (let [idx (int idx)
+        node (or #?(:cljd nil
+                    :clj (when-let [node (binding-call-node idx analyzed-children stack)]
+                           (if-let [tag (:tag (meta expr))]
+                             (with-meta node {:tag tag})
+                             node))
+                    :default nil)
+                 (return-call ctx expr f analyzed-children stack
+                              (fn [_ctx bindings _f]
+                                (aget #?(:cljd ^List bindings :default ^objects bindings) idx))))]
+    (t/attach-ast node [:call-bind idx analyzed-children stack])))
 
 (defn analyze-quote [_ctx expr]
   (when-not (= 2 (count expr))
@@ -2329,11 +2441,14 @@
                            (if-let [f (:sci.impl/inlined f-meta)]
                             (let [children (analyze-args ctx rest-forms)
                                   stack (utils/stack-frame m f-meta)
-                                  node (return-call ctx
-                                                    expr
-                                                    f children
-                                                    stack
-                                                    nil)]
+                                  node #?(:clj (if (and (< 2 (count children) 17) (nary-inlined? f))
+                                                 (return-nary-call ctx expr f children stack)
+                                                 (return-call ctx expr f children stack nil))
+                                          :default (return-call ctx
+                                                                expr
+                                                                f children
+                                                                stack
+                                                                nil))]
                               (t/attach-ast node [:call-direct f children stack]))
                             (if-let [op (:sci.impl/op (meta f))]
                               (case op
@@ -2448,14 +2563,39 @@
      (defn- create-hash-map [^objects kvs]
        (clojure.lang.PersistentHashMap/createWithCheck kvs))
 
-     (defn- map-node [analyzed-children create]
-       (let [^objects nodes (object-array analyzed-children)
-             n (alength nodes)]
+     (defn- keyword-map-node [children ^objects nodes]
+       (let [n (alength nodes)
+             ;; Even slots hold the keys, odd slots the value nodes.
+             template (aclone nodes)]
+         (loop [i 0]
+           (when (< i n)
+             (aset template i (nth children i))
+             (recur (+ i 2))))
+         (sci.impl.types/->Node
+          (try
+            (let [^objects kvs (aclone template)]
+              (loop [i 1]
+                (when (< i n)
+                  (aset kvs i (t/eval (aget kvs i) ctx bindings))
+                  (recur (+ i 2))))
+              (clojure.lang.PersistentArrayMap. kvs))
+            (catch Throwable e
+              (rethrow-with-location-of-node ctx bindings e this)))
+          nil)))
+
+     (defn- map-node [^objects nodes create]
+       (let [n (alength nodes)]
          (sci.impl.types/->Node
           (try (create (interop/eval-args ctx bindings nodes n))
                (catch Throwable e
                  (rethrow-with-location-of-node ctx bindings e this)))
-          nil)))))
+          nil)))
+
+     (defn- non-constant-map-node [expr children analyzed-children]
+       (let [^objects nodes (object-array analyzed-children)]
+         (cond (< 16 (alength nodes)) (map-node nodes create-hash-map)
+               (every? keyword? (keys expr)) (keyword-map-node children nodes)
+               :else (map-node nodes create-array-map))))))
 
 #?(:cljs
    (defn- vector-fn
@@ -2505,10 +2645,7 @@
         analyzed-map (if const?
                        (->constant const-val)
                        #?(:cljd (return-map ctx expr analyzed-children)
-                          :clj (map-node analyzed-children
-                                             (if (<= (count analyzed-children) 16)
-                                               create-array-map
-                                               create-hash-map))
+                          :clj (non-constant-map-node expr children analyzed-children)
                           :cljs (return-map ctx expr analyzed-children)))
         analyzed-meta (when m (analyze ctx m))
         ret (if analyzed-meta

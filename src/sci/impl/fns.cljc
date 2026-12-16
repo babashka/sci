@@ -30,10 +30,20 @@
 ;; invoke (measured ~2x slower in a JVM microbenchmark of the bare check).
 (defmacro gen-fn
   ([n]
-   `(gen-fn ~n false))
-  ([n disable-arity-checks]
-   `(gen-fn ~n ~disable-arity-checks false))
-  ([n _disable-arity-checks varargs]
+   #?(:cljd `(gen-fn ~n false)
+      :default
+      (macros/?
+       :clj (if (<= 1 n 3)
+              ;; Only arities 1-3 get the specialized fns, to limit the expanded code.
+              `(if (and (nil? ~'enclosed->invocation) (= ~n ~'invoc-size))
+                 (gen-fn ~n :exact)
+                 (let [~'frame-size (long ~'invoc-size)]
+                   (gen-fn ~n :sized)))
+              `(gen-fn ~n false))
+       :cljs `(gen-fn ~n false))))
+  ([n mode]
+   `(gen-fn ~n ~mode false))
+  ([n mode varargs]
    (if (zero? n)
      (let [varargs-param (when varargs (gensym))]
        `(let [recur# recur
@@ -56,6 +66,13 @@
                      ret#))))))))
      (let [fn-params (vec (repeatedly n gensym))
            varargs-param (when varargs (gensym))
+           ;; object-array calls RT.object_array(Object), which takes a boxed size or a seq.
+           frame (case mode
+                   :exact `(java.lang.reflect.Array/newInstance Object (int ~n))
+                   :sized `(java.lang.reflect.Array/newInstance Object (int ~'frame-size))
+                   `(when-not (nil? ~'invoc-size)
+                      #?(:cljd (#/(List/filled dynamic) ~'invoc-size nil)
+                         :default (object-array ~'invoc-size))))
            asets `(do ~@(map (fn [fn-param idx]
                                `(aset ~(with-meta 'invoc-array
                                          #?(:cljd {:tag 'List} :default {:tag 'objects})) ~idx ~fn-param))
@@ -64,11 +81,10 @@
               interrupt-fn# (:interrupt-fn ~'ctx)]
           (fn ~(symbol (str "arity-" n)) ~(cond-> fn-params
                                             varargs (conj '& varargs-param))
-            (let [~'invoc-array (when-not (nil? ~'invoc-size)
-                                  #?(:cljd (#/(List/filled dynamic) ~'invoc-size nil)
-                                     :default (object-array ~'invoc-size)))]
-              (when ~'enclosed->invocation
-                (~'enclosed->invocation ~'enclosed-array ~'invoc-array))
+            (let [~'invoc-array ~frame]
+              ~@(when-not (= :exact mode)
+                  [`(when ~'enclosed->invocation
+                      (~'enclosed->invocation ~'enclosed-array ~'invoc-array))])
               ~asets
               (wrap-this-as
                ~@(when varargs
