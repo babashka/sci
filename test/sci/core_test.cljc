@@ -194,7 +194,7 @@
       (is (= (range 20) (map #(sci/eval-form ctx %) forms)))))
   (testing "a binding shadows an earlier one in the same let"
     (is (= [2 2] (eval* "(let [a 1 a (inc a) b a] [a b])"))))
-  (testing "a closure reads locals from both sides of 5 bindings"
+  (testing "a closure reads the first and last of 7 let locals, which span two let nodes"
     (is (= [1 7] (eval* "(let [a 1 b 2 c 3 d 4 e 5 f 6 g 7] ((fn [] [a g])))"))))
   (testing "plain names and destructuring mix in one let"
     (is (= [1 2 3 4] (eval* "(let [a 1 [b c] [2 3] {:keys [d]} {:d 4}] [a b c d])"))))

@@ -257,12 +257,12 @@
                  (map? b) (destmap* pb bvec b v)
                  :else (destructure-error (str "Unsupported binding form: " b))))
           process-entry (fn [bvec b] (pb bvec (first b) (second b)))]
-      (cond
-        ;; A non-vector only comes from a direct call to clojure.core/destructure.
-        (and (not (vector? bindings)) (every? symbol? (map first bents))) bindings
-        :else (if-let [kwbs (seq (filter #(keyword? (first %)) bents))]
-                (destructure-error (str "Unsupported binding key: " (ffirst kwbs)))
-                (reduce process-entry [] bents))))))
+      ;; A non-vector only comes from a direct call to clojure.core/destructure.
+      (if (and (not (vector? bindings)) (every? symbol? (map first bents)))
+        bindings
+        (if-let [kwbs (seq (filter #(keyword? (first %)) bents))]
+          (destructure-error (str "Unsupported binding key: " (ffirst kwbs)))
+          (reduce process-entry [] bents))))))
 
 (defn destructure
   ([b] (destructure b nil))
