@@ -1713,7 +1713,7 @@
                        #?(:cljd generic
                           :default
                           (macros/?
-                           :clj (if (<= i 2)
+                           :clj (if (<= 1 i 2)
                                   ;; Deref after the arguments, as Var.invoke does for every arity.
                                   (let [v (with-meta 'f {:tag 'sci.lang.Var})
                                         vs (vec (repeatedly i gensym))]
