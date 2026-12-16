@@ -1704,9 +1704,25 @@
           eval-arg (fn [j]
                      `(t/eval ~(symbol (str "arg" j)) ~'ctx ~'bindings))
           gen-node (fn [i arg-fn]
-                     `(sci.impl.types/->Node
-                       (try (~'f ~@(map arg-fn (range i))) ~catch-clause)
-                       ~'stack))
+                     (let [args (mapv arg-fn (range i))
+                           node (fn [call]
+                                  `(sci.impl.types/->Node
+                                    (try ~call ~catch-clause)
+                                    ~'stack))
+                           generic (node `(~'f ~@args))]
+                       #?(:cljd generic
+                          :default
+                          (macros/?
+                           :clj (if (<= 1 i 2)
+                                  ;; Deref after the arguments, as Var.invoke does for every arity.
+                                  (let [v (with-meta 'f {:tag 'sci.lang.Var})
+                                        vs (vec (repeatedly i gensym))]
+                                    `(if (instance? sci.lang.Var ~'f)
+                                       ~(node `(let [~@(interleave vs args)]
+                                                 ((.deref ~v) ~@vs)))
+                                       ~generic))
+                                  generic)
+                           :cljs generic))))
           idx-expr (fn [sym]
                      #?(:cljd `(.-idx ~(with-meta sym {:tag 'sci.impl.types/BindingNode}))
                         :default
