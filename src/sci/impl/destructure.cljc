@@ -243,25 +243,26 @@
           true)))))
 
 (defn destructure* [bindings loc]
-  (let [bents (partition 2 bindings)
-        pb (fn pb [bvec b v]
-             (cond
-               (symbol? b) (-> bvec (conj (if (namespace b)
-                                            (symbol (name b)) b)) (conj v))
-               (keyword? b) (-> bvec (conj (symbol (name b))) (conj v))
-               (vector? b) (destvec* pb bvec b v loc)
-               (map? b) (destmap* pb bvec b v)
-               :else (destructure-error (str "Unsupported binding form: " b))))
-        process-entry (fn [bvec b] (pb bvec (first b) (second b)))]
-    (cond
-      ;; let and loop always pass a vector, checked by index without partition.
-      ;; Like partition, simple-bindings? ignores a trailing odd element.
-      (simple-bindings? bindings) bindings
-      ;; A non-vector only comes from a direct call to clojure.core/destructure.
-      (and (not (vector? bindings)) (every? symbol? (map first bents))) bindings
-      :else (if-let [kwbs (seq (filter #(keyword? (first %)) bents))]
-              (destructure-error (str "Unsupported binding key: " (ffirst kwbs)))
-              (reduce process-entry [] bents)))))
+  ;; let and loop always pass a vector, checked by index before anything is allocated.
+  ;; Like partition, simple-bindings? ignores a trailing odd element.
+  (if (simple-bindings? bindings)
+    bindings
+    (let [bents (partition 2 bindings)
+          pb (fn pb [bvec b v]
+               (cond
+                 (symbol? b) (-> bvec (conj (if (namespace b)
+                                              (symbol (name b)) b)) (conj v))
+                 (keyword? b) (-> bvec (conj (symbol (name b))) (conj v))
+                 (vector? b) (destvec* pb bvec b v loc)
+                 (map? b) (destmap* pb bvec b v)
+                 :else (destructure-error (str "Unsupported binding form: " b))))
+          process-entry (fn [bvec b] (pb bvec (first b) (second b)))]
+      (cond
+        ;; A non-vector only comes from a direct call to clojure.core/destructure.
+        (and (not (vector? bindings)) (every? symbol? (map first bents))) bindings
+        :else (if-let [kwbs (seq (filter #(keyword? (first %)) bents))]
+                (destructure-error (str "Unsupported binding key: " (ffirst kwbs)))
+                (reduce process-entry [] bents))))))
 
 (defn destructure
   ([b] (destructure b nil))
