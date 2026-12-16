@@ -1714,13 +1714,9 @@
                           :default
                           (macros/?
                            :clj (if (<= i 2)
-                                  ;; Deref after the arguments, since an argument can redefine the var.
-                                  (let [v (with-meta 'f {:tag 'sci.lang.Var})
-                                        vs (vec (repeatedly i gensym))]
-                                    `(if (and (instance? sci.lang.Var ~'f)
-                                              (not (vars/dynamic? ~'f)))
-                                       ~(node `(let [~@(interleave vs args)]
-                                                 ((.deref ~v) ~@vs)))
+                                  (let [v (with-meta 'f {:tag 'sci.lang.Var})]
+                                    `(if (instance? sci.lang.Var ~'f)
+                                       ~(node `((.deref ~v) ~@args))
                                        ~generic))
                                   generic)
                            :cljs generic))))

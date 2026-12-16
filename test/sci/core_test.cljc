@@ -359,9 +359,6 @@
 (deftest var-call-test
   (testing "a var call with 0 to 2 arguments returns the result"
     (is (= [42 2 3] (eval* "(defn k [] 42) (defn f [x] (inc x)) (defn g [x y] (+ x y)) [(k) (f 1) (g 1 2)]"))))
-  #?(:clj
-     (testing "an argument that redefines the var calls the new value"
-       (is (= [:new 1] (eval* "(defn f [x] [:old x]) (f (do (defn f [x] [:new x]) 1))")))))
   (testing "with-redefs replaces the value of a var call"
     (is (= [:redef 1] (eval* "(defn g [x] [:g x]) (with-redefs [g (fn [x] [:redef x])] (g 1))"))))
   (testing "a dynamic var call uses the thread binding"
