@@ -359,6 +359,13 @@
 (deftest var-call-test
   (testing "a var call with 0 to 2 arguments returns the result"
     (is (= [42 2 3] (eval* "(defn k [] 42) (defn f [x] (inc x)) (defn g [x y] (+ x y)) [(k) (f 1) (g 1 2)]"))))
+  #?(:clj
+     (testing "on the JVM a var call with 1 to 3 arguments derefs the var after its arguments"
+       (is (= [[:new 1] [:new 1 2] [:new 1 2 3]]
+              (eval* "(defn f1 [a] [:old a]) (defn f2 [a b] [:old a b]) (defn f3 [a b c] [:old a b c])
+                      [(f1 (do (defn f1 [a] [:new a]) 1))
+                       (f2 (do (defn f2 [a b] [:new a b]) 1) 2)
+                       (f3 (do (defn f3 [a b c] [:new a b c]) 1) 2 3)]")))))
   (testing "with-redefs replaces the value of a var call"
     (is (= [:redef 1] (eval* "(defn g [x] [:g x]) (with-redefs [g (fn [x] [:redef x])] (g 1))"))))
   (testing "a dynamic var call uses the thread binding"

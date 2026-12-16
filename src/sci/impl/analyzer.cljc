@@ -1714,9 +1714,12 @@
                           :default
                           (macros/?
                            :clj (if (<= i 2)
-                                  (let [v (with-meta 'f {:tag 'sci.lang.Var})]
+                                  ;; Deref after the arguments, as Var.invoke does for every arity.
+                                  (let [v (with-meta 'f {:tag 'sci.lang.Var})
+                                        vs (vec (repeatedly i gensym))]
                                     `(if (instance? sci.lang.Var ~'f)
-                                       ~(node `((.deref ~v) ~@args))
+                                       ~(node `(let [~@(interleave vs args)]
+                                                 ((.deref ~v) ~@vs)))
                                        ~generic))
                                   generic)
                            :cljs generic))))
