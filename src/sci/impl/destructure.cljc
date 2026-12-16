@@ -234,6 +234,14 @@
               ret)]
     ret))
 
+(defn- simple-bindings? [bindings]
+  (when (vector? bindings)
+    (let [n (count bindings)]
+      (loop [i 0]
+        (if (< (inc i) n)
+          (and (symbol? (nth bindings i)) (recur (+ i 2)))
+          true)))))
+
 (defn destructure* [bindings loc]
   (let [bents (partition 2 bindings)
         pb (fn pb [bvec b v]
@@ -245,24 +253,17 @@
                (map? b) (destmap* pb bvec b v)
                :else (destructure-error (str "Unsupported binding form: " b))))
         process-entry (fn [bvec b] (pb bvec (first b) (second b)))]
-    (if (every? symbol? (map first bents))
-      bindings
-      (if-let [kwbs (seq (filter #(keyword? (first %)) bents))]
-        (destructure-error (str "Unsupported binding key: " (ffirst kwbs)))
-        (reduce process-entry [] bents)))))
-
-(defn simple-bindings? [bindings]
-  (when (vector? bindings)
-    (let [n (count bindings)]
-      (loop [i 0]
-        (or (= i n)
-            (and (< i n)
-                 (symbol? (nth bindings i))
-                 (recur (+ i 2))))))))
+    (cond
+      ;; let and loop always pass a vector, checked by index without partition.
+      ;; Like partition, simple-bindings? ignores a trailing odd element.
+      (simple-bindings? bindings) bindings
+      ;; A non-vector only comes from a direct call to clojure.core/destructure.
+      (and (not (vector? bindings)) (every? symbol? (map first bents))) bindings
+      :else (if-let [kwbs (seq (filter #(keyword? (first %)) bents))]
+              (destructure-error (str "Unsupported binding key: " (ffirst kwbs)))
+              (reduce process-entry [] bents)))))
 
 (defn destructure
   ([b] (destructure b nil))
   ([b loc]
-   (if (simple-bindings? b)
-     b
-     (destructure* b loc))))
+   (destructure* b loc)))

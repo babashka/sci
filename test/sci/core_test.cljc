@@ -201,8 +201,9 @@
   #?(:clj
      (testing "a type hint on a binding name applies to its value"
        (is (= 3 (eval* "(let [^String s \"abc\" n (.length s)] n)")))))
-  (testing "destructure returns a vector of plain names unchanged"
-    (is (= '[a 1 b 2] (eval* "(destructure '[a 1 b 2])")))))
+  (testing "destructure returns plain names unchanged, also with a trailing odd element or as a list"
+    (is (= '[[a 1 b 2] [a 1 b] [a 1 [x]] (a 1 b 2)]
+           (eval* "[(destructure '[a 1 b 2]) (destructure '[a 1 b]) (destructure '[a 1 [x]]) (destructure '(a 1 b 2))]")))))
 
 (deftest closure-test
   (testing "closure"
