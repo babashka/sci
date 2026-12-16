@@ -737,64 +737,54 @@
                                             ob (count iden->invoke-idx))))))))]
     (get (:syms (get-in new-cb parents)) ob)))
 
+(defn analyze-let-bindings [ctx bv]
+  (let [n (count bv)]
+    (loop [i 0 ctx ctx nodes [] idxs []]
+      (if (< (inc i) n)
+        (let [binding-name (nth bv i)
+              binding-value (nth bv (inc i))
+              #?@(:cljs [this-as-binding?
+                         (identical? fns/this-as-sentinel binding-value)])
+              m (meta binding-value)
+              t (when m (:tag m))
+              binding-name (if t (vary-meta binding-name assoc :tag t) binding-name)
+              new-iden (gensym)
+              idx (update-parents ctx (:closure-bindings ctx) new-iden)
+              _ #?(:cljs (when this-as-binding?
+                           (when-let [ta (:this-as ctx)]
+                             (vreset! ta idx)))
+                   :default nil)
+              v #?(:cljs (if this-as-binding?
+                           (sci.impl.types/->Node (aget ^objects bindings idx) nil)
+                           (analyze ctx binding-value))
+                   :default (analyze ctx binding-value))
+              ;; Propagate inferred tag from analyzed value to binding name
+              #?@(:clj [name-tag (-> binding-name meta :tag)
+                        binding-tag (or name-tag (-> v meta :tag))
+                        binding-name (if (and binding-tag (not name-tag))
+                                       (vary-meta binding-name assoc :tag binding-tag)
+                                       binding-name)])
+              ctx (assoc ctx :iden->invoke-idx (assoc (:iden->invoke-idx ctx) new-iden idx))
+              ctx (assoc ctx :bindings (-> (:bindings ctx)
+                                           (dissoc binding-name)
+                                           (assoc binding-name new-iden)))]
+          (recur (+ i 2) ctx (conj nodes v) (conj idxs idx)))
+        [ctx nodes idxs]))))
+
 (defn analyze-let*
-  [ctx expr destructured-let-bindings exprs]
-  (if (> (count destructured-let-bindings)
-         10)
+  [ctx expr bv exprs]
+  (cond
+    (not (vector? bv)) (recur ctx expr (vec bv) exprs)
+    (> (count bv) 10)
     (analyze-let* ctx expr
-                  (take 10 destructured-let-bindings)
-                  [(with-meta
-                     (list* 'let* (vec (drop 10 destructured-let-bindings))
-                            exprs)
-                     (meta expr))])
+                  (subvec bv 0 10)
+                  [(with-meta (list* 'let* (subvec bv 10) exprs) (meta expr))])
+    :else
     (let [rt (recur-target ctx)
           ctx (without-recur-target ctx)
           stack (utils/make-stack (meta expr) true)
-          [ctx let-nodes idens]
-          (reduce
-           (fn [[ctx let-nodes idens] [binding-name binding-value]]
-             (let [#?@(:cljs [this-as-binding?
-                              (identical? fns/this-as-sentinel binding-value)])
-                   m (meta binding-value)
-                   t (when m (:tag m))
-                   binding-name (if t (vary-meta binding-name
-                                                 assoc :tag t)
-                                    binding-name)
-                   new-iden (gensym)
-                   cb (:closure-bindings ctx)
-                   idx (update-parents ctx cb new-iden)
-                   _ #?(:cljd nil
-                        :cljs (when this-as-binding?
-                                (when-let [ta (:this-as ctx)]
-                                  (vreset! ta idx)))
-                        :clj nil)
-                   v #?(:cljd (analyze ctx binding-value)
-                        :clj (analyze ctx binding-value)
-                        :cljs (if this-as-binding?
-                                (sci.impl.types/->Node
-                                 (aget #?(:cljd ^List bindings :default ^objects bindings) idx)
-                                 nil)
-                                (analyze ctx binding-value)))
-                   ;; Propagate inferred tag from analyzed value to binding name
-                   #?@(:clj [name-tag (-> binding-name meta :tag)
-                             binding-tag (or name-tag (-> v meta :tag))
-                             binding-name (if (and binding-tag (not name-tag))
-                                            (vary-meta binding-name assoc :tag binding-tag)
-                                            binding-name)])
-                   iden->invoke-idx (:iden->invoke-idx ctx)
-                   iden->invoke-idx (assoc iden->invoke-idx new-iden idx)
-                   ctx (assoc ctx :iden->invoke-idx iden->invoke-idx)]
-               [(update ctx :bindings #(-> %
-                                           (dissoc binding-name)
-                                           (assoc binding-name new-iden)))
-                (conj let-nodes v)
-                (conj idens new-iden)]))
-           [ctx [] []]
-           (partition 2 destructured-let-bindings))
+          [ctx let-nodes idxs] (analyze-let-bindings ctx bv)
           body (return-do (with-recur-target ctx rt) expr exprs)
-          iden->invoke-idx (:iden->invoke-idx ctx)
-          idxs (mapv iden->invoke-idx idens)
-          ;; (prn :params params :idens idens :idxs idxs)
           node (case (count idxs)
         0 (sci.impl.types/->Node
            (t/eval body ctx bindings)

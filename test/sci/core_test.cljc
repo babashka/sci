@@ -191,7 +191,19 @@
                           (let [~@(mapcat identity (repeat n ['x '(inc x)]))]
                             ~'x)))
                      (range 20))]
-      (is (= (range 20) (map #(sci/eval-form ctx %) forms))))))
+      (is (= (range 20) (map #(sci/eval-form ctx %) forms)))))
+  (testing "a binding shadows an earlier one in the same let"
+    (is (= [2 2] (eval* "(let [a 1 a (inc a) b a] [a b])"))))
+  (testing "a closure reads the first and last of 7 let locals, which span two let nodes"
+    (is (= [1 7] (eval* "(let [a 1 b 2 c 3 d 4 e 5 f 6 g 7] ((fn [] [a g])))"))))
+  (testing "plain names and destructuring mix in one let"
+    (is (= [1 2 3 4] (eval* "(let [a 1 [b c] [2 3] {:keys [d]} {:d 4}] [a b c d])"))))
+  #?(:clj
+     (testing "a type hint on a binding name applies to its value"
+       (is (= 3 (eval* "(let [^String s \"abc\" n (.length s)] n)")))))
+  (testing "destructure returns plain names unchanged, also with a trailing odd element or as a list"
+    (is (= '[[a 1 b 2] [a 1 b] [a 1 [x]] (a 1 b 2)]
+           (eval* "[(destructure '[a 1 b 2]) (destructure '[a 1 b]) (destructure '[a 1 [x]]) (destructure '(a 1 b 2))]")))))
 
 (deftest closure-test
   (testing "closure"
