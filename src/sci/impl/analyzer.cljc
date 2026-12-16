@@ -1855,12 +1855,15 @@
                                           [(symbol (str "bnd" j))
                                            (binding-instance? arg-sym)
                                            (symbol (str "rv" j))
-                                           `(if ~(symbol (str "bnd" j))
-                                              ~(idx-expr arg-sym)
-                                              ~#?(:cljd arg-sym
-                                                  :default
-                                                  (macros/? :clj `(.x ~(with-meta arg-sym {:tag 'sci.impl.types.ConstantNode}))
-                                                            :cljs arg-sym)))
+                                           #?(:cljd `(if ~(symbol (str "bnd" j))
+                                                       ~(idx-expr arg-sym)
+                                                       ~arg-sym)
+                                              :default
+                                              (macros/? :clj `(when-not ~(symbol (str "bnd" j))
+                                                                (.x ~(with-meta arg-sym {:tag 'sci.impl.types.ConstantNode})))
+                                                        :cljs `(if ~(symbol (str "bnd" j))
+                                                                 ~(idx-expr arg-sym)
+                                                                 ~arg-sym)))
                                            (symbol (str "bi" j))
                                            #?(:cljd (symbol (str "rv" j))
                                               :default

@@ -14,6 +14,7 @@ SCI is used in [babashka](https://github.com/babashka/babashka),
 
 ### Enhancements / fixes
 
+- Speed up calls with only locals and constants as arguments on the JVM, such as `(< i n)`, 1.05x to 1.14x on loops of such calls in babashka
 - Speed up analysis of `let`, 1.1x to 1.3x on loading a `let` form and about 4% on loading honey.sql in babashka
 - Speed up calls to a var with up to 2 arguments on the JVM, such as `(f x)` with `f` a `defn`, 1.04x to 1.09x on loops of such calls in babashka
 - Speed up map literals with up to 8 keyword keys and computed values on the JVM, such as `{:id (:id row) :n (inc x)}` (1.2x to 2.3x on loops that build such maps in babashka)
