@@ -1864,6 +1864,7 @@
                                                         :cljs `(if ~(symbol (str "bnd" j))
                                                                  ~(idx-expr arg-sym)
                                                                  ~arg-sym)))
+                                           ;; A primitive int index avoids RT.intCast on a boxed index in every aget.
                                            (symbol (str "bi" j))
                                            #?(:cljd (symbol (str "rv" j))
                                               :default
