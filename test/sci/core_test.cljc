@@ -367,6 +367,26 @@
   (is (= {:a 1} (sci/eval-string "(defn foo [& {:keys [a]}] {:a a}) (foo :a 1)")))
   (is (= {:a 1} (sci/eval-string "(defn foo [& {:keys [a]}] {:a a}) (foo {:a 1})"))))
 
+(deftest var-call-test
+  (testing "a var call with 0 to 2 arguments returns the result"
+    (is (= [42 2 3] (eval* "(defn k [] 42) (defn f [x] (inc x)) (defn g [x y] (+ x y)) [(k) (f 1) (g 1 2)]"))))
+  #?(:clj
+     (testing "on the JVM a var call with 1 to 3 arguments derefs the var after its arguments"
+       (is (= [[:new 1] [:new 1 2] [:new 1 2 3]]
+              (eval* "(defn f1 [a] [:old a]) (defn f2 [a b] [:old a b]) (defn f3 [a b c] [:old a b c])
+                      [(f1 (do (defn f1 [a] [:new a]) 1))
+                       (f2 (do (defn f2 [a b] [:new a b]) 1) 2)
+                       (f3 (do (defn f3 [a b c] [:new a b c]) 1) 2 3)]")))))
+  (testing "with-redefs replaces the value of a var call"
+    (is (= [:redef 1] (eval* "(defn g [x] [:g x]) (with-redefs [g (fn [x] [:redef x])] (g 1))"))))
+  (testing "a dynamic var call uses the thread binding"
+    (is (= 0 (eval* "(def ^:dynamic *h* inc) (binding [*h* dec] (*h* 1))"))))
+  (testing "a recursive var call returns the result"
+    (is (= :done (eval* "(defn r [n] (if (pos? n) (r (dec n)) :done)) (r 5)"))))
+  (testing "an exception in a var call propagates"
+    (is (thrown-with-msg? #?(:cljd cljd.core/ExceptionInfo :default Exception) #"boom"
+                          (eval* "(defn t [x] (throw (ex-info \"boom\" {}))) (t 1)")))))
+
 (deftest local-call-test
   (testing "a local in call position takes 0 to 5 arguments"
     (is (= [0 1 3 6 10 15]

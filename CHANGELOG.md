@@ -15,6 +15,7 @@ SCI is used in [babashka](https://github.com/babashka/babashka),
 ### Enhancements / fixes
 
 - Speed up analysis of `let`, 1.1x to 1.3x on loading a `let` form and about 4% on loading honey.sql in babashka
+- Speed up calls to a var with up to 2 arguments on the JVM, such as `(f x)` with `f` a `defn`, 1.04x to 1.09x on loops of such calls in babashka
 - Speed up map literals with up to 8 keyword keys and computed values on the JVM, such as `{:id (:id row) :n (inc x)}` (1.2x to 2.3x on loops that build such maps in babashka)
 - Speed up calls to a fn with 1 to 3 arguments and no `&` rest argument on the JVM, such as `(reduce (fn [a b] (+ a b)) 0 xs)` (about 1.4x on that reduce in babashka)
 - Throw `ClassCastException` if a fn passed as a functional interface with a `boolean` method returns a non-boolean, e.g. `(.removeIf coll #{1 2})` ([CLJ-2997](https://clojure.atlassian.net/browse/CLJ-2997))
