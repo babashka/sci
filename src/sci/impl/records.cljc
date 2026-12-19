@@ -438,6 +438,7 @@
         key-set (set keys)
         field-set (set fields)
         nil-map (zipmap (map keyword field-set) (repeat nil))
+        field-map (zipmap keys fields)
         protocol-impls (utils/split-when symbol? raw-protocol-impls)
         interfaces (mapv first protocol-impls)
         method-counts (mapv #(count (rest %)) protocol-impls)
@@ -450,19 +451,27 @@
          ~@methods)
        (defn ~constructor-fn-sym
          (~fields
-          (~constructor-fn-sym ~@fields nil nil))
+          (sci.impl.records/->record-impl ~rec-type
+                                          ~record-name
+                                          ~key-set
+                                          ~record-name
+                                          ~field-map))
          ([~@fields meta# ext#]
           (sci.impl.records/->record-impl ~rec-type
                                           ~record-name
                                           ~key-set
                                           ~record-name
-                                          (cond-> (zipmap ~keys ~fields)
+                                          (cond-> ~field-map
                                             ext# (merge ext#)
                                             meta# (with-meta meta#)))))
        (defn ~(with-meta factory-fn-sym
                 {:doc (str "Positional factory function for class " class-name ".")})
          (~fields
-          (~constructor-fn-sym ~@fields nil nil)))
+          (sci.impl.records/->record-impl ~rec-type
+                                          ~record-name
+                                          ~key-set
+                                          ~record-name
+                                          ~field-map)))
        (defn ~(with-meta map-factory-sym
                 {:doc (str "Factory function for class " class-name ", taking a map of keywords to field values.")})
          [m#]
