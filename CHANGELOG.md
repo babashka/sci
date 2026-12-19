@@ -19,6 +19,7 @@ SCI is used in [babashka](https://github.com/babashka/babashka),
 - Speed up calls to a var with 1 or 2 arguments on the JVM, such as `(f x)` with `f` a `defn`, 1.04x to 1.09x on loops of such calls in babashka
 - Speed up map literals with up to 8 keyword keys and computed values on the JVM, such as `{:id (:id row) :n (inc x)}` (1.2x to 2.3x on loops that build such maps in babashka)
 - Speed up calls to a fn with 1 to 3 arguments and no `&` rest argument on the JVM, such as `(reduce (fn [a b] (+ a b)) 0 xs)` (about 1.4x on that reduce in babashka)
+- Speed up positional record construction, such as `(->Foo a b)` and `(Foo. a b)` (about 4.9x in babashka)
 - Throw `ClassCastException` if a fn passed as a functional interface with a `boolean` method returns a non-boolean, e.g. `(.removeIf coll #{1 2})` ([CLJ-2997](https://clojure.atlassian.net/browse/CLJ-2997))
 - Fall back to the runtime class for interop if the hinted class lacks the member, e.g. `(.getMessage ^Object e)`
 - Allow `deftype`, `defrecord` and `reify` to implement `clojure.lang.IRef` on the JVM, for `add-watch`, `remove-watch`, `set-validator!` and `get-validator`
