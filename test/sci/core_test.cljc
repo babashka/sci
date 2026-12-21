@@ -999,9 +999,10 @@
     (is (= 16 (tu/eval* "(defn f [n] (if (zero? n) 1 (loop [i 0 s 0] (if (< i 2) (recur (inc i) (+ s (f (dec n)))) s)))) (f 4)" {}))))
   #?(:cljd nil
      :default
-     (testing "recur changes the type of a local"
-       (is (= "1" (tu/eval* "(loop [x \"abc\"] (if (string? x) (recur 1) (.toString x)))"
-                            {:classes {:allow :all}})))))
+     (when-not tu/native?
+       (testing "recur changes the type of a local"
+         (is (= "1" (tu/eval* "(loop [x \"abc\"] (if (string? x) (recur 1) (.toString x)))"
+                              {:classes {:allow :all}}))))))
   #?(:cljd nil
      :clj
      (when-not tu/native?
