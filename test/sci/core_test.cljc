@@ -1000,6 +1000,19 @@
   (testing "recur changes the type of a local"
     (is (= "1" (tu/eval* "(loop [x \"abc\"] (if (string? x) (recur 1) (.toString x)))"
                          #?(:cljd {} :clj {:classes {:allow :all}} :cljs {:classes {:allow :all}})))))
+  #?(:cljd nil
+     :clj
+     (when-not tu/native?
+       (testing "loop releases the initial value of a local after recur"
+         (let [ref (volatile! nil)
+               new-object (fn [] (let [o (Object.)] (vreset! ref (java.lang.ref.WeakReference. o)) o))
+               released? (fn [] (loop [i 0]
+                                  (System/gc)
+                                  (cond (nil? (.get ^java.lang.ref.WeakReference @ref)) true
+                                        (= 20 i) false
+                                        :else (do (Thread/sleep 10) (recur (inc i))))))]
+           (is (true? (tu/eval* "(loop [x (new-object) n 0] (if (zero? n) (recur nil 1) (released?)))"
+                                {:bindings {'new-object new-object 'released? released?}})))))))
   (testing "loop with more than 5 bindings"
     (is (= [6 5 4 3 2 1] (tu/eval* "(loop [a 1 b 2 c 3 d 4 e 5 f 6] (if (= 1 a) (recur f e d c b a) [a b c d e f]))" {}))))
   (testing "20+ bindings in loop with recur (GH-1035)"
