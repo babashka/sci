@@ -1042,15 +1042,15 @@
            ctx (if (:recur-this ctx) (assoc ctx :recur-this nil) ctx)
            body (return-do (with-recur-target ctx true) expr (nnext expr))
            recur-val recur
+           interrupt-fn (:interrupt-fn ctx)
            loop-node (sci.impl.types/->Node
                       (try
-                        (let [interrupt-fn (:interrupt-fn ctx)]
-                          (loop []
-                            (when-not (nil? interrupt-fn) (interrupt-fn))
-                            (let [ret (t/eval body ctx bindings)]
-                              (if (identical? recur-val ret)
-                                (recur)
-                                ret))))
+                        (loop []
+                          (when-not (nil? interrupt-fn) (interrupt-fn))
+                          (let [ret (t/eval body ctx bindings)]
+                            (if (identical? recur-val ret)
+                              (recur)
+                              ret)))
                         (catch #?(:cljd Object :default Throwable) e
                           (rethrow-with-location-of-node ctx bindings e this)))
                       stack)]
