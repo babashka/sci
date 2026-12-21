@@ -14,7 +14,7 @@ SCI is used in [babashka](https://github.com/babashka/babashka),
 
 ### Enhancements / fixes
 
-- Speed up entering a `loop` on the JVM, 2x to 2.5x in babashka, and 1.1x to 1.2x on a `doseq` over 3 elements
+- Speed up entering a `loop` on the JVM and ClojureDart, 2x to 2.5x in babashka, and 1.1x to 1.2x on a `doseq` over 3 elements
 - Release the head of a lazy seq while a `loop` walks it on the JVM
 - Speed up calls with only locals and constants as arguments on the JVM, such as `(< i n)`, 1.05x to 1.14x on loops of such calls in babashka
 - Speed up analysis of `let`, 1.1x to 1.3x on loading a `let` form and about 4% on loading honey.sql in babashka

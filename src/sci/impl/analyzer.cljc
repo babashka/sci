@@ -283,7 +283,7 @@
                                                 [(symbol (str "arg" j))
                                                  `(nth ~'analyzed-children ~j)
                                                  (symbol (str "idx" j))
-                                                 #?(:cljd j
+                                                 #?(:cljd `(int (nth ~'idxs ~j))
                                                     :default
                                                     (macros/? :clj `(int (nth ~'idxs ~j))
                                                               :cljs j))])
@@ -1007,23 +1007,22 @@
        (eval/eval-def ctx bindings fn-name f meta-map)
        nil)))
 
-(defn analyze-loop*
-  [ctx expr]
-  (let [bv (second expr)
-        syms (take-nth 2 bv)
-        body (nnext expr)
-        expansion `(let* ~bv
-                     ~(with-meta
-                        (list* `(fn* ~(vec syms) ~@body)
-                               syms)
-                        ;; the synthesized call carries the loop's location,
-                        ;; so errors thrown inside locate at the loop form
-                        (meta expr)))]
-    (analyze ctx expansion)))
-
-#?(:cljd nil
-   :clj
-   (defn- inline-loop
+#?(:cljs
+   (defn analyze-loop*
+     [ctx expr]
+     (let [bv (second expr)
+           syms (take-nth 2 bv)
+           body (nnext expr)
+           expansion `(let* ~bv
+                        ~(with-meta
+                           (list* `(fn* ~(vec syms) ~@body)
+                                  syms)
+                           ;; the synthesized call carries the loop's location,
+                           ;; so errors thrown inside locate at the loop form
+                           (meta expr)))]
+       (analyze ctx expansion)))
+   :default
+   (defn analyze-loop*
      "Returns a loop* node that runs in the frame of the enclosing fn."
      [ctx expr]
      (let [bv (vec (second expr))
@@ -1052,7 +1051,7 @@
                               (if (identical? recur-val ret)
                                 (recur)
                                 ret))))
-                        (catch Throwable e
+                        (catch #?(:cljd Object :default Throwable) e
                           (rethrow-with-location-of-node ctx bindings e this)))
                       stack)]
        (let-node nodes idxs loop-node stack))))
@@ -2144,9 +2143,7 @@
     let* (analyze-let* ctx expr (second expr) (nnext expr))
     fn* (analyze-fn* ctx expr)
     def (analyze-def ctx expr)
-    loop* #?(:cljd (analyze-loop* ctx expr)
-             :clj (inline-loop ctx expr)
-             :cljs (analyze-loop* ctx expr))
+    loop* (analyze-loop* ctx expr)
     if (return-if ctx expr)
     case* (analyze-case* ctx expr)
     try (analyze-try ctx expr)
