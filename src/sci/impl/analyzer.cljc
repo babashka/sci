@@ -49,6 +49,12 @@
   ([ctx reason]
    (assoc ctx :recur-target false :no-recur-reason reason)))
 
+(defn- tail-of-frame?
+  "Returns true if no recur can write to the frame after the current form."
+  [ctx]
+  (and (recur-target? ctx)
+       (not (::copy-frame (meta (:params ctx))))))
+
 #?(:cljd nil :clj (set! *warn-on-reflection* true))
 
 (defn- throw-error-with-location [msg node]
@@ -277,7 +283,12 @@
                                                 [(symbol (str "arg" j))
                                                  `(nth ~'analyzed-children ~j)
                                                  (symbol (str "param" j))
-                                                 `(nth ~'params ~j)])
+                                                 `(nth ~'params ~j)
+                                                 (symbol (str "idx" j))
+                                                 #?(:cljd j
+                                                    :default
+                                                    (macros/? :clj `(int (if ~'idxs (nth ~'idxs ~j) ~j))
+                                                              :cljs j))])
                                               (range i)))])
                             (range 1 20))
           recur-sym (gensym "recur")
@@ -291,6 +302,7 @@
               :try "Cannot recur across try"
               "Can only recur from tail position") ~'expr))
          (let [~'params (:params ~'ctx)
+               ~'idxs (::loop-idxs (meta ~'params))
                ~expected-count-sym (count ~'params)
                ~arg-count-sym (count ~'analyzed-children)]
            (when-not (= ~expected-count-sym ~arg-count-sym)
@@ -313,7 +325,7 @@
                                    (do ~@(map (fn [j]
                                                 `(aset
                                                   ~(with-meta 'bindings
-                                                     #?(:cljd {:tag 'List} :default {:tag 'objects})) ~j
+                                                     #?(:cljd {:tag 'List} :default {:tag 'objects})) ~(symbol (str "idx" j))
                                                   ~(symbol (str "eval-" j))))
                                               (range i)))
                                    ~recur-sym)
@@ -324,7 +336,7 @@
                (sci.impl.types/->Node
                 (let [evaled# (mapv (fn [a#] (t/eval a# ~'ctx ~'bindings)) ~'analyzed-children)]
                   (dotimes [i# ~arg-count-sym]
-                    (aset ~(with-meta 'bindings #?(:cljd {:tag 'List} :default {:tag 'objects})) (int i#) (nth evaled# i#)))
+                    (aset ~(with-meta 'bindings #?(:cljd {:tag 'List} :default {:tag 'objects})) (int (if ~'idxs (nth ~'idxs i#) i#)) (nth evaled# i#)))
                   recur#)
                 nil))))))))
 
@@ -988,7 +1000,7 @@
        (eval/eval-def ctx bindings fn-name f meta-map)
        nil)))
 
-(defn analyze-loop*
+(defn- loop-as-fn
   [ctx expr]
   (let [bv (second expr)
         syms (take-nth 2 bv)
@@ -1002,11 +1014,89 @@
                         (meta expr)))]
     (analyze ctx expansion)))
 
+#?(:cljd nil
+   :clj
+   (defmacro ^:private run-loop []
+     `(try
+        (let [interrupt-fn# (:interrupt-fn ~'ctx)]
+          (loop []
+            (when-not (nil? interrupt-fn#) (interrupt-fn#))
+            (let [ret# (t/eval ~'body ~'ctx ~'bindings)]
+              (if (identical? ~'recur-val ret#)
+                (recur)
+                ret#))))
+        (catch Throwable e#
+          (rethrow-with-location-of-node ~'ctx ~'bindings e# ~'this)))))
+
+#?(:cljd nil
+   :clj
+   (defmacro ^:private loop-node [n]
+     (let [node (fn [i] (symbol (str "node" i)))
+           idx (fn [i] (symbol (str "idx" i)))]
+       `(let [~@(mapcat (fn [i]
+                          [(node i) `(nth ~'nodes ~i)
+                           (idx i) `(int (nth ~'idxs ~i))])
+                        (range n))]
+          (sci.impl.types/->Node
+           (do
+             ~@(map (fn [i]
+                      `(let [v# (t/eval ~(node i) ~'ctx ~'bindings)]
+                         (aset ~(with-meta 'bindings {:tag 'objects}) ~(idx i) v#)))
+                    (range n))
+             (run-loop))
+           ~'stack)))))
+
+#?(:cljd nil
+   :clj
+   (defn- inline-loop
+     "Returns a loop* node that runs in the frame of the enclosing fn."
+     [ctx expr]
+     (let [bv (vec (second expr))
+           syms (vec (take-nth 2 bv))
+           tail? (tail-of-frame? ctx)
+           stack (utils/stack-frame (meta expr) nil)
+           [ctx nodes idxs] (analyze-let-bindings (without-recur-target ctx) bv)
+           ;; recur can change the class of a local, so inferred tags do not apply in the body
+           locals (reduce (fn [locals sym]
+                            (let [iden (get locals sym)]
+                              (assoc (dissoc locals sym) sym iden)))
+                          (:bindings ctx) syms)
+           ctx (assoc ctx
+                      :bindings locals
+                      :params (with-meta syms {::loop-idxs idxs
+                                               ::copy-frame (not tail?)}))
+           ctx (if (:recur-this ctx) (assoc ctx :recur-this nil) ctx)
+           body (return-do (with-recur-target ctx true) expr (nnext expr))
+           recur-val recur]
+       (case (count idxs)
+         0 (loop-node 0)
+         1 (loop-node 1)
+         2 (loop-node 2)
+         3 (loop-node 3)
+         4 (loop-node 4)
+         (let [nodes (object-array nodes)
+               slots (int-array idxs)
+               n (alength nodes)]
+           (sci.impl.types/->Node
+            (do
+              (loop [i 0]
+                (when (< i n)
+                  (let [v (t/eval (aget nodes i) ctx bindings)]
+                    (aset ^objects bindings (aget slots i) v))
+                  (recur (unchecked-inc i))))
+              (run-loop))
+            stack))))))
+
+(defn analyze-loop* [ctx expr]
+  #?(:cljd (loop-as-fn ctx expr)
+     :clj (inline-loop ctx expr)
+     :cljs (loop-as-fn ctx expr)))
+
 (defn analyze-lazy-seq
   [ctx expr]
   (let [body (rest expr)
         ;; recur writes the frame in place, so a lazy-seq copies it, except in tail position, where no recur can follow
-        tail? (recur-target? ctx)
+        tail? (tail-of-frame? ctx)
         ctx (-> (with-recur-target ctx true) ;; body is analyzed in context of implicit no-arg fn
                 (assoc :params [] :recur-this nil))
         ana (return-do ctx expr body)

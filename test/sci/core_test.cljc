@@ -856,6 +856,20 @@
                                                 (swap! acc conj (lazy-seq [x]))
                                                 (if (< x 3) (recur) nil))))
                              (map first @acc))"))))
+  (testing "lazy-seq in the tail of a nested loop keeps the locals of its iteration"
+    (is (= [0 1 2] (eval* "(loop [i 0 acc []]
+                             (if (< i 3)
+                               (recur (inc i) (conj acc (loop [j i] (lazy-seq [j]))))
+                               (map first acc)))")))
+    (is (= [0 1 2] (eval* "(defn g [i acc]
+                             (if (< i 3)
+                               (recur (inc i) (conj acc (loop [j i] (let [k j] (lazy-seq [k])))))
+                               (map first acc)))
+                           (g 0 [])")))
+    (is (= [0 1 2] (eval* "(loop [i 0 acc []]
+                             (if (< i 3)
+                               (recur (inc i) (conj acc (loop [j i] (loop [k j] (lazy-seq [k])))))
+                               (map first acc)))"))))
   (testing "function with recur may be returned"
     (when-not tu/native?
       (let [f (eval* "(fn f [x] (if (< x 3) (recur (inc x)) x))")]
@@ -965,6 +979,29 @@
                     (if (< x 5)
                       (recur (unchecked-inc x) x y z)))"
                  {})))
+  (testing "fn in a loop keeps the locals of its iteration"
+    (is (= [0 1 2] (tu/eval* "(mapv #(%) (loop [i 0 acc []] (if (< i 3) (recur (inc i) (conj acc (fn [] i))) acc)))" {})))
+    (is (= [[0 0] [0 1] [1 0] [1 1]]
+           (tu/eval* "(let [acc (atom [])]
+                        (dotimes [i 2] (dotimes [j 2] (swap! acc conj (fn [] [i j]))))
+                        (mapv #(%) @acc))" {}))))
+  (testing "loop leaves shadowed locals and params unchanged"
+    (is (= [3 1 10] (tu/eval* "(defn f [x y] (let [r (loop [x x] (if (< x 3) (recur (inc x)) x))] [r x y])) (f 1 10)" {})))
+    (is (= 5 (tu/eval* "(loop [x 1 x (inc x)] (if (= 2 x) (recur 1 5) x))" {}))))
+  (testing "nested loop starts from its initial values in every iteration"
+    (is (= [0 1 3 6] (tu/eval* "(loop [i 0 acc []]
+                                  (if (< i 4)
+                                    (recur (inc i) (conj acc (loop [j 0 s 0] (if (< j i) (recur (inc j) (+ s j 1)) s))))
+                                    acc))" {}))))
+  (testing "recur args see the old values of the loop locals"
+    (is (= [2 1] (tu/eval* "(loop [a 1 b 2 n 0] (if (< n 3) (recur b a (inc n)) [a b]))" {}))))
+  (testing "recursive fn with a loop"
+    (is (= 16 (tu/eval* "(defn f [n] (if (zero? n) 1 (loop [i 0 s 0] (if (< i 2) (recur (inc i) (+ s (f (dec n)))) s)))) (f 4)" {}))))
+  (testing "recur changes the type of a local"
+    (is (= "1" (tu/eval* "(loop [x \"abc\"] (if (string? x) (recur 1) (.toString x)))"
+                         #?(:cljd {} :clj {:classes {:allow :all}} :cljs {:classes {:allow :all}})))))
+  (testing "loop with more than 5 bindings"
+    (is (= [6 5 4 3 2 1] (tu/eval* "(loop [a 1 b 2 c 3 d 4 e 5 f 6] (if (= 1 a) (recur f e d c b a) [a b c d e f]))" {}))))
   (testing "20+ bindings in loop with recur (GH-1035)"
     (is (= [20 1]
            (tu/eval* "
