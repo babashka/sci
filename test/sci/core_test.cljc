@@ -1022,6 +1022,19 @@
                                 {:bindings {'new-object new-object 'released? released?}})))))))
   (testing "loop with more than 5 bindings"
     (is (= [6 5 4 3 2 1] (tu/eval* "(loop [a 1 b 2 c 3 d 4 e 5 f 6] (if (= 1 a) (recur f e d c b a) [a b c d e f]))" {}))))
+  (testing "recur with 20 bindings leaves the fn param before the loop unchanged"
+    (is (= [:p 19 0]
+           (tu/eval* "(defn f [p]
+                        (loop [a0 0 a1 1 a2 2 a3 3 a4 4 a5 5 a6 6 a7 7 a8 8 a9 9 a10 10 a11 11
+                               a12 12 a13 13 a14 14 a15 15 a16 16 a17 17 a18 18 a19 19]
+                          (if (= 0 a0)
+                            (recur a19 a18 a17 a16 a15 a14 a13 a12 a11 a10 a9 a8 a7 a6 a5 a4 a3 a2 a1 a0)
+                            [p a0 a19])))
+                      (f :p)" {}))))
+  (testing "recur in a deftype method targets the loop"
+    (is (= 3 (tu/eval* "(defprotocol P (m [this n]))
+                        (deftype T [] P (m [this n] (loop [i 0] (if (< i n) (recur (inc i)) i))))
+                        (m (T.) 3)" {}))))
   (testing "20+ bindings in loop with recur (GH-1035)"
     (is (= [20 1]
            (tu/eval* "

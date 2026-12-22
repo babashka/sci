@@ -1,4 +1,4 @@
-# ADR 0021: lazy-seq copies its frame outside tail position
+# ADR 0021: lazy-seq copies its frame
 
 Status: accepted (2026-11-23), amended (2026-12-22): a `lazy-seq` always copies
 its frame. See Amendment.
