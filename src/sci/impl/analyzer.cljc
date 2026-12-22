@@ -1066,7 +1066,7 @@
         ana (return-do ctx expr body)
         recur-val recur]
     (sci.impl.types/->Node
-     (let [bindings (if tail?
+     (let [bindings (if (or tail? (nil? bindings))
                       bindings
                       #?(:clj (aclone ^objects bindings)
                          :cljs (aclone bindings)

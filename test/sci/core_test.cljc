@@ -870,6 +870,10 @@
                              (if (< i 3)
                                (recur (inc i) (conj acc (loop [j i] (loop [k j] (lazy-seq [k])))))
                                (map first acc)))"))))
+  (testing "lazy-seq outside tail position works in a fn without params and locals"
+    (is (= [[1]] (eval* "(defn f [] [(lazy-seq [1])]) (f)")))
+    (is (= [1] (eval* "(defn f [] (vec (loop [] (lazy-seq [1])))) (f)")))
+    (is (= [1] (eval* "(defn f [] (try (loop [] (lazy-seq [1])) (finally 1))) (f)"))))
   (testing "function with recur may be returned"
     (when-not tu/native?
       (let [f (eval* "(fn f [x] (if (< x 3) (recur (inc x)) x))")]
