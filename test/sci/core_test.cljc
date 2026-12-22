@@ -856,6 +856,24 @@
                                                 (swap! acc conj (lazy-seq [x]))
                                                 (if (< x 3) (recur) nil))))
                              (map first @acc))"))))
+  (testing "lazy-seq in the tail of a nested loop keeps the locals of its iteration"
+    (is (= [0 1 2] (eval* "(loop [i 0 acc []]
+                             (if (< i 3)
+                               (recur (inc i) (conj acc (loop [j i] (lazy-seq [j]))))
+                               (map first acc)))")))
+    (is (= [0 1 2] (eval* "(defn g [i acc]
+                             (if (< i 3)
+                               (recur (inc i) (conj acc (loop [j i] (let [k j] (lazy-seq [k])))))
+                               (map first acc)))
+                           (g 0 [])")))
+    (is (= [0 1 2] (eval* "(loop [i 0 acc []]
+                             (if (< i 3)
+                               (recur (inc i) (conj acc (loop [j i] (loop [k j] (lazy-seq [k])))))
+                               (map first acc)))"))))
+  (testing "lazy-seq outside tail position works in a fn without params and locals"
+    (is (= [[1]] (eval* "(defn f [] [(lazy-seq [1])]) (f)")))
+    (is (= [1] (eval* "(defn f [] (vec (loop [] (lazy-seq [1])))) (f)")))
+    (is (= [1] (eval* "(defn f [] (try (loop [] (lazy-seq [1])) (finally 1))) (f)"))))
   (testing "function with recur may be returned"
     (when-not tu/native?
       (let [f (eval* "(fn f [x] (if (< x 3) (recur (inc x)) x))")]
@@ -965,6 +983,58 @@
                     (if (< x 5)
                       (recur (unchecked-inc x) x y z)))"
                  {})))
+  (testing "fn in a loop keeps the locals of its iteration"
+    (is (= [0 1 2] (tu/eval* "(mapv #(%) (loop [i 0 acc []] (if (< i 3) (recur (inc i) (conj acc (fn [] i))) acc)))" {})))
+    (is (= [[0 0] [0 1] [1 0] [1 1]]
+           (tu/eval* "(let [acc (atom [])]
+                        (dotimes [i 2] (dotimes [j 2] (swap! acc conj (fn [] [i j]))))
+                        (mapv #(%) @acc))" {}))))
+  (testing "loop leaves shadowed locals and params unchanged"
+    (is (= [3 1 10] (tu/eval* "(defn f [x y] (let [r (loop [x x] (if (< x 3) (recur (inc x)) x))] [r x y])) (f 1 10)" {})))
+    (is (= 5 (tu/eval* "(loop [x 1 x (inc x)] (if (= 2 x) (recur 1 5) x))" {}))))
+  (testing "nested loop starts from its initial values in every iteration"
+    (is (= [0 1 3 6] (tu/eval* "(loop [i 0 acc []]
+                                  (if (< i 4)
+                                    (recur (inc i) (conj acc (loop [j 0 s 0] (if (< j i) (recur (inc j) (+ s j 1)) s))))
+                                    acc))" {}))))
+  (testing "recur args see the old values of the loop locals"
+    (is (= [2 1] (tu/eval* "(loop [a 1 b 2 n 0] (if (< n 3) (recur b a (inc n)) [a b]))" {}))))
+  (testing "recursive fn with a loop"
+    (is (= 16 (tu/eval* "(defn f [n] (if (zero? n) 1 (loop [i 0 s 0] (if (< i 2) (recur (inc i) (+ s (f (dec n)))) s)))) (f 4)" {}))))
+  #?(:cljd nil
+     :default
+     (when-not tu/native?
+       (testing "recur changes the type of a local"
+         (is (= "1" (tu/eval* "(loop [x \"abc\"] (if (string? x) (recur 1) (.toString x)))"
+                              {:classes {:allow :all}}))))))
+  #?(:cljd nil
+     :clj
+     (when-not tu/native?
+       (testing "loop releases the initial value of a local after recur"
+         (let [ref (volatile! nil)
+               new-object (fn [] (let [o (Object.)] (vreset! ref (java.lang.ref.WeakReference. o)) o))
+               released? (fn [] (loop [i 0]
+                                  (System/gc)
+                                  (cond (nil? (.get ^java.lang.ref.WeakReference @ref)) true
+                                        (= 20 i) false
+                                        :else (do (Thread/sleep 10) (recur (inc i))))))]
+           (is (true? (tu/eval* "(loop [x (new-object) n 0] (if (zero? n) (recur nil 1) (released?)))"
+                                {:bindings {'new-object new-object 'released? released?}})))))))
+  (testing "loop with more than 5 bindings"
+    (is (= [6 5 4 3 2 1] (tu/eval* "(loop [a 1 b 2 c 3 d 4 e 5 f 6] (if (= 1 a) (recur f e d c b a) [a b c d e f]))" {}))))
+  (testing "recur with 20 bindings leaves the fn param before the loop unchanged"
+    (is (= [:p 19 0]
+           (tu/eval* "(defn f [p]
+                        (loop [a0 0 a1 1 a2 2 a3 3 a4 4 a5 5 a6 6 a7 7 a8 8 a9 9 a10 10 a11 11
+                               a12 12 a13 13 a14 14 a15 15 a16 16 a17 17 a18 18 a19 19]
+                          (if (= 0 a0)
+                            (recur a19 a18 a17 a16 a15 a14 a13 a12 a11 a10 a9 a8 a7 a6 a5 a4 a3 a2 a1 a0)
+                            [p a0 a19])))
+                      (f :p)" {}))))
+  (testing "recur in a deftype method targets the loop"
+    (is (= 3 (tu/eval* "(defprotocol P (m [this n]))
+                        (deftype T [] P (m [this n] (loop [i 0] (if (< i n) (recur (inc i)) i))))
+                        (m (T.) 3)" {}))))
   (testing "20+ bindings in loop with recur (GH-1035)"
     (is (= [20 1]
            (tu/eval* "

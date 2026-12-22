@@ -276,8 +276,11 @@
                               [i (vec (mapcat (fn [j]
                                                 [(symbol (str "arg" j))
                                                  `(nth ~'analyzed-children ~j)
-                                                 (symbol (str "param" j))
-                                                 `(nth ~'params ~j)])
+                                                 (symbol (str "idx" j))
+                                                 #?(:cljd `(int (nth ~'idxs ~j))
+                                                    :default
+                                                    (macros/? :clj `(int (nth ~'idxs ~j))
+                                                              :cljs j))])
                                               (range i)))])
                             (range 1 20))
           recur-sym (gensym "recur")
@@ -291,6 +294,7 @@
               :try "Cannot recur across try"
               "Can only recur from tail position") ~'expr))
          (let [~'params (:params ~'ctx)
+               ~'idxs (or (::loop-idxs (meta ~'params)) (vec (range (count ~'params))))
                ~expected-count-sym (count ~'params)
                ~arg-count-sym (count ~'analyzed-children)]
            (when-not (= ~expected-count-sym ~arg-count-sym)
@@ -313,7 +317,7 @@
                                    (do ~@(map (fn [j]
                                                 `(aset
                                                   ~(with-meta 'bindings
-                                                     #?(:cljd {:tag 'List} :default {:tag 'objects})) ~j
+                                                     #?(:cljd {:tag 'List} :default {:tag 'objects})) ~(symbol (str "idx" j))
                                                   ~(symbol (str "eval-" j))))
                                               (range i)))
                                    ~recur-sym)
@@ -324,7 +328,7 @@
                (sci.impl.types/->Node
                 (let [evaled# (mapv (fn [a#] (t/eval a# ~'ctx ~'bindings)) ~'analyzed-children)]
                   (dotimes [i# ~arg-count-sym]
-                    (aset ~(with-meta 'bindings #?(:cljd {:tag 'List} :default {:tag 'objects})) (int i#) (nth evaled# i#)))
+                    (aset ~(with-meta 'bindings #?(:cljd {:tag 'List} :default {:tag 'objects})) (int (nth ~'idxs i#)) (nth evaled# i#)))
                   recur#)
                 nil))))))))
 
@@ -771,6 +775,93 @@
           (recur (+ i 2) ctx (conj nodes v) (conj idxs idx)))
         [ctx nodes idxs]))))
 
+(defn- let-node
+  "Returns a node that writes the values of let-nodes to the slots idxs and then evaluates body."
+  [let-nodes idxs body stack]
+  (if (> (count idxs) 5)
+    (let-node (subvec let-nodes 0 5) (subvec idxs 0 5)
+              (let-node (subvec let-nodes 5) (subvec idxs 5) body stack)
+              stack)
+    (case (count idxs)
+      0 (sci.impl.types/->Node
+         (t/eval body ctx bindings)
+         stack)
+      1 (let [node0 (nth let-nodes 0)
+              idx0 (int (nth idxs 0))]
+          (sci.impl.types/->Node
+           (let [val0 (t/eval node0 ctx bindings)]
+             (aset #?(:cljd ^List bindings :default ^objects bindings) idx0 val0)
+             (t/eval body ctx bindings))
+           stack))
+      2 (let [node0 (nth let-nodes 0)
+              node1 (nth let-nodes 1)
+              idx0 (int (nth idxs 0))
+              idx1 (int (nth idxs 1))]
+          (sci.impl.types/->Node
+           (let [val0 (t/eval node0 ctx bindings)]
+             (aset #?(:cljd ^List bindings :default ^objects bindings) idx0 val0)
+             (let [val1 (t/eval node1 ctx bindings)]
+               (aset #?(:cljd ^List bindings :default ^objects bindings) idx1 val1)
+               (t/eval body ctx bindings)))
+           stack))
+      3 (let [node0 (nth let-nodes 0)
+              node1 (nth let-nodes 1)
+              node2 (nth let-nodes 2)
+              idx0 (int (nth idxs 0))
+              idx1 (int (nth idxs 1))
+              idx2 (int (nth idxs 2))]
+          (sci.impl.types/->Node
+           (let [val0 (t/eval node0 ctx bindings)]
+             (aset #?(:cljd ^List bindings :default ^objects bindings) idx0 val0)
+             (let [val1 (t/eval node1 ctx bindings)]
+               (aset #?(:cljd ^List bindings :default ^objects bindings) idx1 val1)
+               (let [val2 (t/eval node2 ctx bindings)]
+                 (aset #?(:cljd ^List bindings :default ^objects bindings) idx2 val2)
+                 (t/eval body ctx bindings))))
+           stack))
+      4 (let [node0 (nth let-nodes 0)
+              node1 (nth let-nodes 1)
+              node2 (nth let-nodes 2)
+              node3 (nth let-nodes 3)
+              idx0 (int (nth idxs 0))
+              idx1 (int (nth idxs 1))
+              idx2 (int (nth idxs 2))
+              idx3 (int (nth idxs 3))]
+          (sci.impl.types/->Node
+           (let [val0 (t/eval node0 ctx bindings)]
+             (aset #?(:cljd ^List bindings :default ^objects bindings) idx0 val0)
+             (let [val1 (t/eval node1 ctx bindings)]
+               (aset #?(:cljd ^List bindings :default ^objects bindings) idx1 val1)
+               (let [val2 (t/eval node2 ctx bindings)]
+                 (aset #?(:cljd ^List bindings :default ^objects bindings) idx2 val2)
+                 (let [val3 (t/eval node3 ctx bindings)]
+                   (aset #?(:cljd ^List bindings :default ^objects bindings) idx3 val3)
+                   (t/eval body ctx bindings)))))
+           stack))
+      5 (let [node0 (nth let-nodes 0)
+              node1 (nth let-nodes 1)
+              node2 (nth let-nodes 2)
+              node3 (nth let-nodes 3)
+              node4 (nth let-nodes 4)
+              idx0 (int (nth idxs 0))
+              idx1 (int (nth idxs 1))
+              idx2 (int (nth idxs 2))
+              idx3 (int (nth idxs 3))
+              idx4 (int (nth idxs 4))]
+          (sci.impl.types/->Node
+           (let [val0 (t/eval node0 ctx bindings)]
+             (aset #?(:cljd ^List bindings :default ^objects bindings) idx0 val0)
+             (let [val1 (t/eval node1 ctx bindings)]
+               (aset #?(:cljd ^List bindings :default ^objects bindings) idx1 val1)
+               (let [val2 (t/eval node2 ctx bindings)]
+                 (aset #?(:cljd ^List bindings :default ^objects bindings) idx2 val2)
+                 (let [val3 (t/eval node3 ctx bindings)]
+                   (aset #?(:cljd ^List bindings :default ^objects bindings) idx3 val3)
+                   (let [val4 (t/eval node4 ctx bindings)]
+                     (aset #?(:cljd ^List bindings :default ^objects bindings) idx4 val4)
+                     (t/eval body ctx bindings))))))
+           stack)))))
+
 (defn analyze-let*
   [ctx expr bv exprs]
   (cond
@@ -785,85 +876,7 @@
           stack (utils/make-stack (meta expr) true)
           [ctx let-nodes idxs] (analyze-let-bindings ctx bv)
           body (return-do (with-recur-target ctx rt) expr exprs)
-          node (case (count idxs)
-        0 (sci.impl.types/->Node
-           (t/eval body ctx bindings)
-           stack)
-        1 (let [node0 (nth let-nodes 0)
-                idx0 (int (nth idxs 0))]
-            (sci.impl.types/->Node
-             (let [val0 (t/eval node0 ctx bindings)]
-               (aset #?(:cljd ^List bindings :default ^objects bindings) idx0 val0)
-               (t/eval body ctx bindings))
-             stack))
-        2 (let [node0 (nth let-nodes 0)
-                node1 (nth let-nodes 1)
-                idx0 (int (nth idxs 0))
-                idx1 (int (nth idxs 1))]
-            (sci.impl.types/->Node
-             (let [val0 (t/eval node0 ctx bindings)]
-               (aset #?(:cljd ^List bindings :default ^objects bindings) idx0 val0)
-               (let [val1 (t/eval node1 ctx bindings)]
-                 (aset #?(:cljd ^List bindings :default ^objects bindings) idx1 val1)
-                 (t/eval body ctx bindings)))
-             stack))
-        3 (let [node0 (nth let-nodes 0)
-                node1 (nth let-nodes 1)
-                node2 (nth let-nodes 2)
-                idx0 (int (nth idxs 0))
-                idx1 (int (nth idxs 1))
-                idx2 (int (nth idxs 2))]
-            (sci.impl.types/->Node
-             (let [val0 (t/eval node0 ctx bindings)]
-               (aset #?(:cljd ^List bindings :default ^objects bindings) idx0 val0)
-               (let [val1 (t/eval node1 ctx bindings)]
-                 (aset #?(:cljd ^List bindings :default ^objects bindings) idx1 val1)
-                 (let [val2 (t/eval node2 ctx bindings)]
-                   (aset #?(:cljd ^List bindings :default ^objects bindings) idx2 val2)
-                   (t/eval body ctx bindings))))
-             stack))
-        4 (let [node0 (nth let-nodes 0)
-                node1 (nth let-nodes 1)
-                node2 (nth let-nodes 2)
-                node3 (nth let-nodes 3)
-                idx0 (int (nth idxs 0))
-                idx1 (int (nth idxs 1))
-                idx2 (int (nth idxs 2))
-                idx3 (int (nth idxs 3))]
-            (sci.impl.types/->Node
-             (let [val0 (t/eval node0 ctx bindings)]
-               (aset #?(:cljd ^List bindings :default ^objects bindings) idx0 val0)
-               (let [val1 (t/eval node1 ctx bindings)]
-                 (aset #?(:cljd ^List bindings :default ^objects bindings) idx1 val1)
-                 (let [val2 (t/eval node2 ctx bindings)]
-                   (aset #?(:cljd ^List bindings :default ^objects bindings) idx2 val2)
-                   (let [val3 (t/eval node3 ctx bindings)]
-                     (aset #?(:cljd ^List bindings :default ^objects bindings) idx3 val3)
-                     (t/eval body ctx bindings)))))
-             stack))
-        5 (let [node0 (nth let-nodes 0)
-                node1 (nth let-nodes 1)
-                node2 (nth let-nodes 2)
-                node3 (nth let-nodes 3)
-                node4 (nth let-nodes 4)
-                idx0 (int (nth idxs 0))
-                idx1 (int (nth idxs 1))
-                idx2 (int (nth idxs 2))
-                idx3 (int (nth idxs 3))
-                idx4 (int (nth idxs 4))]
-            (sci.impl.types/->Node
-             (let [val0 (t/eval node0 ctx bindings)]
-               (aset #?(:cljd ^List bindings :default ^objects bindings) idx0 val0)
-               (let [val1 (t/eval node1 ctx bindings)]
-                 (aset #?(:cljd ^List bindings :default ^objects bindings) idx1 val1)
-                 (let [val2 (t/eval node2 ctx bindings)]
-                   (aset #?(:cljd ^List bindings :default ^objects bindings) idx2 val2)
-                   (let [val3 (t/eval node3 ctx bindings)]
-                     (aset #?(:cljd ^List bindings :default ^objects bindings) idx3 val3)
-                     (let [val4 (t/eval node4 ctx bindings)]
-                       (aset #?(:cljd ^List bindings :default ^objects bindings) idx4 val4)
-                       (t/eval body ctx bindings))))))
-             stack)))]
+          node (let-node let-nodes idxs body stack)]
         (t/attach-ast node [:let idxs let-nodes body]))))
 
 (defn init-var! [ctx name expr]
@@ -988,32 +1001,63 @@
        (eval/eval-def ctx bindings fn-name f meta-map)
        nil)))
 
-(defn analyze-loop*
-  [ctx expr]
-  (let [bv (second expr)
-        syms (take-nth 2 bv)
-        body (nnext expr)
-        expansion `(let* ~bv
-                     ~(with-meta
-                        (list* `(fn* ~(vec syms) ~@body)
-                               syms)
-                        ;; the synthesized call carries the loop's location,
-                        ;; so errors thrown inside locate at the loop form
-                        (meta expr)))]
-    (analyze ctx expansion)))
+#?(:cljs
+   (defn analyze-loop*
+     [ctx expr]
+     (let [bv (second expr)
+           syms (take-nth 2 bv)
+           body (nnext expr)
+           expansion `(let* ~bv
+                        ~(with-meta
+                           (list* `(fn* ~(vec syms) ~@body)
+                                  syms)
+                           ;; the synthesized call carries the loop's location,
+                           ;; so errors thrown inside locate at the loop form
+                           (meta expr)))]
+       (analyze ctx expansion)))
+   :default
+   (defn analyze-loop*
+     "Returns a loop* node that runs in the frame of the enclosing fn."
+     [ctx expr]
+     (let [bv (vec (second expr))
+           syms (vec (take-nth 2 bv))
+           stack (utils/stack-frame (meta expr) nil)
+           [ctx nodes idxs] (analyze-let-bindings (without-recur-target ctx) bv)
+           ;; recur can change the class of a local, so inferred tags do not apply in the body
+           locals (reduce (fn [locals sym]
+                            (let [iden (get locals sym)]
+                              (assoc (dissoc locals sym) sym iden)))
+                          (:bindings ctx) syms)
+           ctx (assoc ctx
+                      :bindings locals
+                      :params (with-meta syms {::loop-idxs idxs}))
+           ctx (if (:recur-this ctx) (assoc ctx :recur-this nil) ctx)
+           body (return-do (with-recur-target ctx true) expr (nnext expr))
+           recur-val recur
+           interrupt-fn (:interrupt-fn ctx)
+           loop-node (sci.impl.types/->Node
+                      (try
+                        (loop []
+                          (when-not (nil? interrupt-fn) (interrupt-fn))
+                          (let [ret (t/eval body ctx bindings)]
+                            (if (identical? recur-val ret)
+                              (recur)
+                              ret)))
+                        (catch #?(:cljd Object :default Throwable) e
+                          (rethrow-with-location-of-node ctx bindings e this)))
+                      stack)]
+       (let-node nodes idxs loop-node stack))))
 
 (defn analyze-lazy-seq
   [ctx expr]
   (let [body (rest expr)
-        ;; recur writes the frame in place, so a lazy-seq copies it, except in tail position, where no recur can follow
-        tail? (recur-target? ctx)
         ctx (-> (with-recur-target ctx true) ;; body is analyzed in context of implicit no-arg fn
                 (assoc :params [] :recur-this nil))
         ana (return-do ctx expr body)
         recur-val recur]
     (sci.impl.types/->Node
-     (let [bindings (if tail?
-                      bindings
+     ;; recur writes the frame in place, so a lazy-seq copies it
+     (let [bindings (when-not (nil? bindings)
                       #?(:clj (aclone ^objects bindings)
                          :cljs (aclone bindings)
                          :cljd (.toList ^List bindings)))]
