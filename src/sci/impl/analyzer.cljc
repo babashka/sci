@@ -49,12 +49,6 @@
   ([ctx reason]
    (assoc ctx :recur-target false :no-recur-reason reason)))
 
-(defn- tail-of-frame?
-  "Returns true if no recur can write to the frame after the current form."
-  [ctx]
-  (and (recur-target? ctx)
-       (not (::copy-frame (meta (:params ctx))))))
-
 #?(:cljd nil :clj (set! *warn-on-reflection* true))
 
 (defn- throw-error-with-location [msg node]
@@ -1027,7 +1021,6 @@
      [ctx expr]
      (let [bv (vec (second expr))
            syms (vec (take-nth 2 bv))
-           tail? (tail-of-frame? ctx)
            stack (utils/stack-frame (meta expr) nil)
            [ctx nodes idxs] (analyze-let-bindings (without-recur-target ctx) bv)
            ;; recur can change the class of a local, so inferred tags do not apply in the body
@@ -1037,8 +1030,7 @@
                           (:bindings ctx) syms)
            ctx (assoc ctx
                       :bindings locals
-                      :params (with-meta syms {::loop-idxs idxs
-                                               ::copy-frame (not tail?)}))
+                      :params (with-meta syms {::loop-idxs idxs}))
            ctx (if (:recur-this ctx) (assoc ctx :recur-this nil) ctx)
            body (return-do (with-recur-target ctx true) expr (nnext expr))
            recur-val recur
@@ -1059,15 +1051,13 @@
 (defn analyze-lazy-seq
   [ctx expr]
   (let [body (rest expr)
-        ;; recur writes the frame in place, so a lazy-seq copies it, except in tail position, where no recur can follow
-        tail? (tail-of-frame? ctx)
         ctx (-> (with-recur-target ctx true) ;; body is analyzed in context of implicit no-arg fn
                 (assoc :params [] :recur-this nil))
         ana (return-do ctx expr body)
         recur-val recur]
     (sci.impl.types/->Node
-     (let [bindings (if (or tail? (nil? bindings))
-                      bindings
+     ;; recur writes the frame in place, so a lazy-seq copies it
+     (let [bindings (when-not (nil? bindings)
                       #?(:clj (aclone ^objects bindings)
                          :cljs (aclone bindings)
                          :cljd (.toList ^List bindings)))]

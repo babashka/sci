@@ -1,6 +1,7 @@
 # ADR 0021: lazy-seq copies its frame outside tail position
 
-Status: accepted (2026-11-23).
+Status: accepted (2026-11-23), amended (2026-12-22): a `lazy-seq` always copies
+its frame. See Amendment.
 
 ## Context
 
@@ -75,3 +76,25 @@ The tail rule would also let a fn in tail position share the parent frame
 and skip its enclosed array. Few closures are in tail position, and the fn
 would keep every local of the parent frame alive, which Clojure does not. A
 tail `lazy-seq` already keeps its frame alive, as it did before this change.
+
+## Amendment (2026-12-22)
+
+A `lazy-seq` copies its frame in every position. A nil frame, from a fn without
+params and locals, is not copied.
+
+On the JVM and cljd a `loop` now runs in the frame of the enclosing fn. The tail
+of an inner loop is then no longer the end of the frame, since the `recur` of an
+outer loop still writes to it. Keeping the tail rule required `loop` to pass a
+flag to `lazy-seq`. With a copy in every position, code that writes to a frame
+does not need to consider `lazy-seq`.
+
+Native bb, median of 3 builds per variant, best of 5 runs, ns per element:
+
+| workload | tail rule | always copy | change |
+|---|---|---|---|
+| `(defn nums [n] (lazy-seq (cons n (nums (inc n)))))` | 31.1 | 36.7 | +18% |
+| the same with 11 args | 54.2 | 65.5 | +21% |
+| `map` written with `lazy-seq` | 59.9 | 66.2 | +11% |
+| `interleave` written with `lazy-seq` | 37.3 | 39.5 | +6% |
+| tree walk with `lazy-seq` and `mapcat`, us in total | 372 | 400 | +8% |
+| prime sieve, us in total | 711 | 707 | -1% |
