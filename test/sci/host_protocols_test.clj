@@ -28,6 +28,8 @@
 
 (defprotocol Late (late [this]))
 
+(defprotocol ^:private Private (private-method [this]))
+
 (defprotocol Other (other [this]))
 
 (create-ns 'sci.host-protocols-test.other)
@@ -215,6 +217,10 @@
           p (sci/copy-var* #'MethodFirst host-ns)
           ctx (sci/init {:namespaces {'host {'method-first m 'MethodFirst p}}})]
       (is (= 1 (sci/eval-string* ctx "(defrecord T [] host/MethodFirst (method-first [_] 1)) (host/method-first (->T))")))))
+  (testing "copying a private protocol"
+    (let [ctx (sci/init {:namespaces {'host {'Private (sci/copy-var Private host-ns)
+                                             'private-method (sci/copy-var private-method host-ns)}}})]
+      (is (= 1 (sci/eval-string* ctx "(host/private-method (reify host/Private (private-method [_] 1)))")))))
   (testing "copy-ns"
     (let [ctx (sci/init {:namespaces {'host (sci/copy-ns sci.host-protocols-test host-ns {:exclude [host-ns copied]})}})]
       (is (= 1 (sci/eval-string* ctx "(defrecord T [] host/Shape (area [_] 1)) (host/area (->T))")))))

@@ -4,6 +4,7 @@
   (:require
    [clojure.string :as str]
    [sci.impl.cljs]
+   #?(:cljd nil :clj [sci.impl.host-protocols :as host-protocols])
    [sci.impl.macros :as macros]
    [sci.impl.utils :as utils :refer [clojure-core-ns]]
    #?(:cljd [sci.lang :as lang] :default [sci.lang]))
@@ -154,10 +155,20 @@
                  dyn (assoc :dynamic dyn))
           nm (:name varm)
           ctx (:ctx opts)
-          init (:init opts sym)
+          host-protocol #?(:cljd nil
+                           :clj (when (and public
+                                           (not (:ns &env))
+                                           (not (contains? opts :init)))
+                                  (let [v (resolve sym)]
+                                    (and (var? v) (host-protocols/copies-protocol? v))))
+                           :cljs nil)
+          init (if host-protocol
+                 `(sci.impl.host-protocols/copy-value (var ~sym) ~ns)
+                 (:init opts sym))
           ;; Macros: can't take value of a macro symbol directly
           ;; Private vars: can't reference across namespaces with bare symbol
-          init (if (and (or macro (:private base-meta))
+          init (if (and (not host-protocol)
+                        (or macro (:private base-meta))
                         (not (contains? opts :init)))
                  #?(:cljd init
                     :clj `(deref (var ~sym))

@@ -116,15 +116,7 @@
                            :cljs #_:clj-kondo/ignore
                            sci.impl.copy-vars$macros/protocol-entry-form) sym info ns)
                       {:ns ~ns}))
-          (let [opts (assoc opts :sci.impl/public true)
-                opts #?(:clj (let [v (when-not (:ns &env) (c/resolve sym))]
-                               (if (and (var? v)
-                                        (not (contains? opts :init))
-                                        (sci.impl.host-protocols/copies-protocol? v))
-                                 (assoc opts :init `(sci.impl.host-protocols/copy-value (var ~sym) ~ns))
-                                 opts))
-                        :cljs opts)]
-            `(sci.impl.copy-vars/copy-var ~sym ~ns ~opts)))))))
+          `(sci.impl.copy-vars/copy-var ~sym ~ns ~(assoc opts :sci.impl/public true)))))))
 
 (defn copy-var*
   "Copies Clojure var to SCI var. Runtime analog of compile time `copy-var`.

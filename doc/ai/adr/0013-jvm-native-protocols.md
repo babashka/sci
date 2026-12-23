@@ -66,6 +66,10 @@ The code is in `sci.impl.host-protocols`. It differs from the sketch above:
   extended the protocol to a superclass of the object, or to another interface
   it implements, Clojure may choose that implementation over the bridge.
 - Host classes, `Object` and `nil` are refused as extend targets in SCI.
+- The `copy-var` macro of `sci.impl.copy-vars` detects a protocol, not the one
+  of `sci.core`. Babashka exposes the `sci.core` macros to scripts, so a call to
+  `resolve` there makes the Clojure compiler reachable in the native image and
+  adds 30 MB.
 
 ## Half 2: clojure.lang interfaces - only via build-time class provisioning
 
