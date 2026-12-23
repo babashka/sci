@@ -28,6 +28,8 @@
 
 (defprotocol Late (late [this]))
 
+(defprotocol LateClass (late-class [this]))
+
 (defprotocol ^:private Private (private-method [this]))
 
 (defprotocol Other (other [this]))
@@ -168,7 +170,14 @@
       (extend-type Object Late (late [_] 1))
       (is (= 1 (late x)))
       (extend-type clojure.lang.IPersistentMap Late (late [_] 2))
-      (is (= 2 (late x))))))
+      (is (= 2 (late x)))))
+  (testing "a host extension after the copy is visible to SCI"
+    (let [ctx (sci/init {:namespaces {'host {'LateClass (sci/copy-var LateClass host-ns)
+                                             'late-class (sci/copy-var late-class host-ns)
+                                             'late-class* (sci/copy-var* #'late-class host-ns)}}})]
+      (extend-type String LateClass (late-class [s] [s]))
+      (is (= [["a"] ["b"] true]
+             (sci/eval-string* ctx "[(host/late-class \"a\") (host/late-class* \"b\") (satisfies? host/LateClass \"a\")]"))))))
 
 (deftest metadata-test
   (is (= :meta (eval* "(defrecord T [])
@@ -221,6 +230,9 @@
     (let [ctx (sci/init {:namespaces {'host {'Private (sci/copy-var Private host-ns)
                                              'private-method (sci/copy-var private-method host-ns)}}})]
       (is (= 1 (sci/eval-string* ctx "(host/private-method (reify host/Private (private-method [_] 1)))")))))
+  (testing "copying a SCI var"
+    (is (= 1 @(sci/copy-var* (sci/new-var 'x 1) host-ns)))
+    (is (= 1 @(get (sci/-copy-ns {'x {:var (sci/new-var 'x 1)}} host-ns) 'x))))
   (testing "copy-ns"
     (let [ctx (sci/init {:namespaces {'host (sci/copy-ns sci.host-protocols-test host-ns {:exclude [host-ns copied]})}})]
       (is (= 1 (sci/eval-string* ctx "(defrecord T [] host/Shape (area [_] 1)) (host/area (->T))")))))

@@ -14,15 +14,19 @@
 (defn protocol?
   "Returns true if x is the value of a Clojure protocol var."
   [x]
-  (and (map? x) (some? (:on-interface x)) (contains? x :method-builders)))
+  (and (map? x) (contains? x :sigs) (var? (:var x))))
 
 (defn related-protocol
-  "Returns the var of the Clojure protocol that clojure-var holds or is a method of, or nil if clojure-var is another var."
-  [^clojure.lang.Var clojure-var]
-  (when (.isBound clojure-var)
+  "Returns the var of the Clojure protocol that clojure-var holds or is a method of, or nil if clojure-var is another var, such as a SCI var."
+  [clojure-var]
+  (when (and (var? clojure-var) (.isBound ^clojure.lang.Var clojure-var))
     (let [method-of (:protocol (meta clojure-var))]
       (cond (protocol? @clojure-var) (:var @clojure-var)
             (and (var? method-of) (protocol? @method-of)) (:var @method-of)))))
+
+(defn- sci-instance? [x]
+  (or (instance? SciTypeInstance x)
+      (instance? ICustomType x)))
 
 (defn- sci-impls
   "Returns the methods with which the SCI type or reify of x implements the protocol in protocol-var, or nil if it does not implement it.
@@ -30,7 +34,7 @@
   [protocol-var x]
   (cond
     (instance? SciTypeInstance x)
-    (get (:sci.impl/host-impls (meta (._get_type ^SciTypeInstance x))) protocol-var)
+    (get (:sci.impl/host-impls (meta (types/-get-type x))) protocol-var)
     (instance? ICustomType x)
     (when (some #(identical? protocol-var (:sci.impl/host-protocol %))
                 (types/getProtocols x))
@@ -50,9 +54,12 @@
           bridge-classes))
 
 (defn- host-impl
-  "Returns what clojure.core/find-protocol-impl returns for x without the bridges."
+  "Returns what clojure.core/find-protocol-impl returns for x without the bridges, or nil if the Clojure runtime does not support it."
   [protocol-var x]
-  (find-protocol-impl (update @protocol-var :impls without-bridges) x))
+  (let [protocol @protocol-var]
+    ;; Jolt has neither :on-interface nor find-protocol-impl
+    (when (:on-interface protocol)
+      (find-protocol-impl (update protocol :impls without-bridges) x))))
 
 (defn- no-impl [protocol-var method-key x]
   (throw (IllegalArgumentException.
@@ -106,6 +113,17 @@
                     (map (fn [k] [k (bridge-method protocol-var cache k)]))
                     (keys (:sigs @protocol-var)))))))
 
+(defn method-fn
+  "Returns a fn that calls the current value of method-var, the var of a Clojure protocol method.
+  clojure.core/extend replaces that value."
+  [method-var]
+  (fn
+    ([this] (@method-var this))
+    ([this a] (@method-var this a))
+    ([this a b] (@method-var this a b))
+    ([this a b c] (@method-var this a b c))
+    ([this a b c & args] (apply @method-var this a b c args))))
+
 (defn protocol-entry
   "Returns the map that represents the Clojure protocol in protocol-var in SCI.
   sci-ns is the SCI namespace it is copied to."
@@ -148,8 +166,10 @@
   "Returns true if x satisfies protocol, a copied Clojure protocol."
   [protocol x]
   (let [protocol-var (:sci.impl/host-protocol protocol)]
-    (boolean (or (sci-impls protocol-var x)
-                 (host-impl protocol-var x)))))
+    (if (sci-instance? x)
+      (boolean (or (sci-impls protocol-var x)
+                   (host-impl protocol-var x)))
+      (clojure.core/satisfies? @protocol-var x))))
 
 (defn extends-host?
   "Returns true if atype, a SCI type or a class, extends protocol, a copied Clojure protocol."
@@ -165,6 +185,8 @@
   (let [protocol-var (:sci.impl/host-protocol protocol)]
     (cond
       (instance? SciTypeInstance x)
-      (directly-implements? protocol-var (._get_type ^SciTypeInstance x))
+      (directly-implements? protocol-var (types/-get-type x))
       (instance? ICustomType x) (some? (sci-impls protocol-var x))
-      :else (instance? (:on-interface @protocol-var) x))))
+      :else (if-let [c (:on-interface @protocol-var)]
+              (instance? c x)
+              false))))

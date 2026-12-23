@@ -90,8 +90,6 @@
   This extends the host protocol to the classes of sci instances, so
   `clojure.core/satisfies?` returns true for every instance of a sci type
   in host code.
-  A host class that the protocol is extended to after the copy is not seen
-  by the copied methods.
 
   Options (ignored for protocols on ClojureScript):
 

@@ -14,7 +14,7 @@ SCI is used in [babashka](https://github.com/babashka/babashka),
 
 ### Enhancements / fixes
 
-- Fix [#1092](https://github.com/babashka/sci/issues/1092): implement a host protocol copied with `copy-var`, `copy-var*` or `copy-ns` from SCI on the JVM. Copying a protocol makes `clojure.core/satisfies?` in host code return true for every instance of a SCI type
+- Fix [#1092](https://github.com/babashka/sci/issues/1092): implement a host protocol copied with `copy-var`, `copy-var*` or `copy-ns` from SCI on the JVM. Copying a protocol makes `clojure.core/satisfies?` in host code return true for every instance of a SCI type ([@yogthos](https://github.com/yogthos))
 - Return the same result as Clojure from `satisfies?` on a copied host protocol on the JVM
 - Speed up entering a `loop` on the JVM and ClojureDart, 2x to 2.5x in babashka, and 1.1x to 1.2x on a `doseq` over 3 elements
 - Release the head of a lazy seq while a `loop` walks it on the JVM

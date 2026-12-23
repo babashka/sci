@@ -133,14 +133,12 @@
   On the JVM, installs the bridge if clojure-var holds a Clojure protocol or one of its methods."
   [clojure-var #?(:cljd _sci-ns :clj sci-ns :cljs _sci-ns)]
   #?(:cljd @clojure-var
-     :clj (let [protocol-var (host-protocols/related-protocol clojure-var)]
-            (when protocol-var
-              (host-protocols/install-bridge! protocol-var))
-            ;; deref after install-bridge!, which replaces the method fns
-            (let [v @clojure-var]
-              (if (and protocol-var (host-protocols/protocol? v))
-                (host-protocols/protocol-entry protocol-var sci-ns)
-                v)))
+     :clj (if-let [protocol-var (host-protocols/related-protocol clojure-var)]
+            (do (host-protocols/install-bridge! protocol-var)
+                (if (host-protocols/protocol? @clojure-var)
+                  (host-protocols/protocol-entry protocol-var sci-ns)
+                  (host-protocols/method-fn clojure-var)))
+            @clojure-var)
      :cljs @clojure-var))
 
 ;; separate deftime form, cljd host eval does not split top-level do

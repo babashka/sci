@@ -55,9 +55,15 @@ rounds combined; reuses the concepts, none of the code.
 The code is in `sci.impl.host-protocols`. It differs from the sketch above:
 
 - The bridge is installed when a protocol or one of its methods is copied, not
-  on first implementation. `clojure.core/extend` replaces the method fns, so a
-  method copied before the bridge would never reach it. The cost is that host
-  `satisfies?` over-reports from the copy on.
+  on first implementation. Host `satisfies?` then gives the same answer for a
+  sci instance before and after another context implements the protocol. The
+  cost is that it over-reports from the copy on.
+- `clojure.core/extend` replaces the method fns. A copied method is therefore a
+  fn that derefs the host var on each call, so SCI code sees host extensions
+  made after the copy.
+- A protocol is recognized by `:var` and `:sigs`. Jolt has no `:on-interface`,
+  `:impls` or `find-protocol-impl`, so the bridge has no host fallback there: a
+  sci instance does not reach a host implementation on `Object`.
 - The bridge falls back to the implementation the host would use without it,
   for example one on `Object` or `IPersistentMap`. The lookup costs about 4 us,
   so each bridge caches it per class until `:impls` of the protocol changes.
