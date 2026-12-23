@@ -1,6 +1,7 @@
 # ADR 0013: Bringing native protocol support to the JVM side
 
-Status: analysis only, nothing implemented. Follows ADR 0011/0012 (CLJS).
+Status: half 1 implemented, see "Implementation of half 1". Half 2 is analysis
+only. Follows ADR 0011/0012 (CLJS).
 
 ## Question
 
@@ -48,6 +49,23 @@ Payoff: host `datafy`/`nav` (Datafiable/Navigable), `reduce` via
 CollReduce, IKVReduce, and arbitrary library protocols work on sci
 instances. Effort estimate: on the order of the CLJS reify+defrecord
 rounds combined; reuses the concepts, none of the code.
+
+### Implementation of half 1
+
+The code is in `sci.impl.host-protocols`. It differs from the sketch above:
+
+- The bridge is installed when a protocol or one of its methods is copied, not
+  on first implementation. `clojure.core/extend` replaces the method fns, so a
+  method copied before the bridge would never reach it. The cost is that host
+  `satisfies?` over-reports from the copy on.
+- The bridge falls back to the implementation the host would use without it,
+  for example one on `Object` or `IPersistentMap`. The lookup costs about 4 us,
+  so each bridge caches it per class until `:impls` of the protocol changes.
+  A cached call takes about 45 ns, against 5 to 16 ns without a bridge.
+- Objects created with `reify` are bridged through the `ICustomType` interface. If the host
+  extended the protocol to a superclass of the object, or to another interface
+  it implements, Clojure may choose that implementation over the bridge.
+- Host classes, `Object` and `nil` are refused as extend targets in SCI.
 
 ## Half 2: clojure.lang interfaces - only via build-time class provisioning
 

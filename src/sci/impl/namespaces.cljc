@@ -1035,7 +1035,10 @@
 (def sci-impl-protocols
   {:obj (sci.lang/->Namespace 'sci.impl.protocols nil)
    :private true
-   #?@(:cljs ['-extend-native! sci.impl.protocols/-extend-native!])
+   #?@(:cljd []
+       :clj ['-extend-host! sci.impl.host-protocols/-extend!
+             '-implement-host! sci.impl.host-protocols/-implement!]
+       :cljs ['-extend-native! sci.impl.protocols/-extend-native!])
    'type->str sci.impl.protocols/type->str
    '-extend-satisfies! sci.impl.protocols/-extend-satisfies!})
 

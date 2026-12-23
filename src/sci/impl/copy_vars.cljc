@@ -165,7 +165,7 @@
                  init)]
       ;; NOTE: emit as little code as possible, so our JS bundle is as small as possible
       (if (and (not macro) elide-vars (not dyn) (not ctx))
-        sym
+        init
         `(sci.lang/->Var ~init ~nm ~varm false ~ctx nil ~ns))))
   (defmacro copy-core-var
     [sym]

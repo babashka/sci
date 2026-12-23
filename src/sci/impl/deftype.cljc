@@ -27,7 +27,9 @@
   (let [protocol-ns (fn [protocol-name]
                       (let [p (@utils/eval-resolve-state ctx (:bindings ctx) protocol-name)
                             p (if (utils/var? p) @p p)]
-                        (when (and (map? p) (not (:marker-setter p)))
+                        (when (and (map? p)
+                                   (not (:marker-setter p))
+                                   (not (:sci.impl/host-protocol p)))
                           (:ns p))))]
     (:groups
      (reduce (fn [{:keys [groups owner]} [protocol-name & impls]]
@@ -45,6 +47,52 @@
                          impls)))
              {:groups [] :owner {}}
              protocol-impls))))
+
+#?(:cljd nil
+   :clj
+   (defn ^:private merge-host-methods
+     "Returns protocol-impls with each method impl under a copied Clojure protocol that does not declare it moved to the one that does."
+     [ctx protocol-impls]
+     (let [groups (vec protocol-impls)
+           protocols (mapv (fn [[protocol-name]]
+                             (let [p (@utils/eval-resolve-state ctx (:bindings ctx) protocol-name)
+                                   p (if (utils/var? p) @p p)]
+                               (when (and (map? p) (:sci.impl/host-protocol p))
+                                 p)))
+                           groups)
+           declares? (fn [idx impl]
+                       (contains? (:sigs (nth protocols idx)) (keyword (name (first impl)))))
+           first-idx (fn [pred] (first (filter pred (range (count groups)))))
+           owner (fn [idx impl]
+                   (let [p (nth protocols idx)]
+                     (cond (not p) idx
+                           (declares? idx impl) (first-idx #(= (:sci.impl/host-protocol p)
+                                                               (:sci.impl/host-protocol (nth protocols %))))
+                           :else (or (first-idx #(declares? % impl)) idx))))]
+       (reduce (fn [acc [idx impl]]
+                 (update acc (owner idx impl) conj impl))
+               (mapv (fn [[protocol-name]] [protocol-name]) groups)
+               (for [idx (range (count groups))
+                     impl (rest (nth groups idx))]
+                 [idx impl])))))
+
+#?(:cljd nil
+   :clj
+   (defn ^:private implement-host-form
+     "Returns a form that implements the copied Clojure protocol named protocol-name on rec-type.
+  method->bodies is a map of method name to fn bodies."
+     [form rec-type protocol-name protocol method->bodies]
+     (doseq [method-name (keys method->bodies)]
+       (when-not (contains? (:sigs protocol) (keyword (name method-name)))
+         (utils/throw-error-with-location
+          (str "Can't define method not in protocol " (:name protocol) ": " method-name)
+          form)))
+     `(sci.impl.protocols/-implement-host!
+       ~rec-type ~protocol-name
+       ~(into {}
+              (map (fn [[method-name bodies]]
+                     [(keyword (name method-name)) `(fn ~@bodies)]))
+              method->bodies))))
 
 (defn hex-hash [this]
   #?(:cljd (.toRadixString (hash this) 16)
@@ -357,39 +405,47 @@
                               (= clojure.lang.IFn protocol) "clojure.lang")
                     fq-meth-name #(if (simple-symbol? %)
                                     (symbol pns (str %))
-                                    %)]
-                (map (fn [[method-name bodies]]
-                       (let [bodies (map rest bodies)
-                             bodies (mapv (fn [impl]
-                                            (let [args (first impl)
-                                                  body (rest impl)
-                                                  destr (utils/maybe-destructured args body)
-                                                  args (:params destr)
-                                                  body (:body destr)
-                                                  orig-this-sym (first args)
-                                                  rest-args (rest args)
-                                                  this-sym '__sci_this
-                                                  args (with-meta (vec (cons this-sym rest-args)) (meta args))
-                                                  ext-map-binding (gensym)
-                                                  bindings [ext-map-binding (list 'sci.impl.deftype/-inner-impl this-sym)]
-                                                  bindings (concat bindings
-                                                                   (mapcat (fn [field]
-                                                                             [field (list 'get ext-map-binding (list 'quote field))])
-                                                                           (reduce disj field-set args)))
-                                                  bindings (concat bindings [orig-this-sym this-sym])
-                                                  bindings (vec bindings)]
-                                              `(~args
-                                                (let ~bindings
-                                                  ~@body)))) bodies)]
-                         (@utils/analyze (assoc ctx
-                                                :deftype-fields field-set
-                                                :local->mutator (zipmap field-set
-                                                                        (map (fn [field]
-                                                                               (fn [this v]
-                                                                                 (types/-mutate this field v)))
-                                                                             field-set)))
-                          `(~'clojure.core/defmethod ~(fq-meth-name method-name) ~rec-type ~@bodies))))
-                     impls)))
+                                    %)
+                    transform-bodies
+                    (fn [bodies]
+                      (mapv (fn [impl]
+                              (let [args (first impl)
+                                    body (rest impl)
+                                    destr (utils/maybe-destructured args body)
+                                    args (:params destr)
+                                    body (:body destr)
+                                    orig-this-sym (first args)
+                                    rest-args (rest args)
+                                    this-sym '__sci_this
+                                    args (with-meta (vec (cons this-sym rest-args)) (meta args))
+                                    ext-map-binding (gensym)
+                                    bindings [ext-map-binding (list 'sci.impl.deftype/-inner-impl this-sym)]
+                                    bindings (concat bindings
+                                                     (mapcat (fn [field]
+                                                               [field (list 'get ext-map-binding (list 'quote field))])
+                                                             (reduce disj field-set args)))
+                                    bindings (concat bindings [orig-this-sym this-sym])
+                                    bindings (vec bindings)]
+                                `(~args
+                                  (let ~bindings
+                                    ~@body))))
+                            (map rest bodies)))
+                    method-ctx (assoc ctx
+                                      :deftype-fields field-set
+                                      :local->mutator (zipmap field-set
+                                                              (map (fn [field]
+                                                                     (fn [this v]
+                                                                       (types/-mutate this field v)))
+                                                                   field-set)))]
+                (if (:sci.impl/host-protocol protocol)
+                  [(@utils/analyze method-ctx
+                    (implement-host-form form rec-type protocol-name protocol
+                                         (update-vals impls transform-bodies)))]
+                  (map (fn [[method-name bodies]]
+                         (@utils/analyze method-ctx
+                          `(~'clojure.core/defmethod ~(fq-meth-name method-name) ~rec-type
+                             ~@(transform-bodies bodies))))
+                       impls))))
             protocol-impls)]
        (emit-deftype rec-type record-name factory-fn-sym fields
                      `(defn ~(with-meta factory-fn-sym
@@ -443,7 +499,12 @@
                       form))
                  #?@(:clj [_ (assert-no-jvm-interface protocol protocol-name form nil)])
                  protocol (if (utils/var? protocol) @protocol protocol)]
-             (if (and (map? protocol) (:marker-setter protocol))
+             (cond
+               #?@(:cljd []
+                   :clj [(:sci.impl/host-protocol protocol)
+                         [(implement-host-form form rec-type protocol-name protocol
+                                               (update-vals impls #(transform-bodies (map rest %))))]])
+               (and (map? protocol) (:marker-setter protocol))
                ;; native CLJS protocol, entry created by sci.core/copy-var on
                ;; a protocol: install on the record type's JS prototype
                (let [method-impls
@@ -458,6 +519,7 @@
                            impls)]
                  [`(sci.impl.deftype/-install-native-protocol!
                     ~rec-type ~protocol-name ~method-impls)])
+               :else
                (let [protocol-var (:var protocol)
                      _ (when protocol-var
                          (vars/alter-var-root protocol-var
@@ -505,6 +567,7 @@
                        (conj result (into [(first ifaces)] impls))))
               result)))
         protocol-impls (merge-shared-methods ctx protocol-impls)
+        #?@(:cljd [] :clj [protocol-impls (merge-host-methods ctx protocol-impls)])
         field-set (set fields)
         ;; The Type object is created here, at analysis time, so that method
         ;; bodies and factories referencing the type (e.g. (instance? Foo x))
@@ -549,7 +612,8 @@
                                          (map :resolved))
                                    resolved-impls)
                    _ (doseq [protocol protocols]
-                       (when-let [protocol-var (:var protocol)]
+                       (when-let [protocol-var (when-not (:sci.impl/host-protocol protocol)
+                                                 (:var protocol))]
                          (vars/alter-var-root protocol-var
                                               #(-> %
                                                    (update :satisfies (fnil conj #{}) (str rec-type))
@@ -577,7 +641,12 @@
                         @all-methods)
                        field-entries (mapcat (fn [f] [(list 'quote f) f]) fields)
                        protocols-form (if (seq protocols)
-                                       `#{~@(map (fn [p] (list 'deref (:var p))) protocols)}
+                                       (into #{}
+                                             (keep (fn [{:keys [resolved protocol-name class?]}]
+                                                     (cond class? nil
+                                                           (:sci.impl/host-protocol resolved) protocol-name
+                                                           :else (list 'deref (:var resolved)))))
+                                             resolved-impls)
                                        `#{})]
                    (emit-deftype rec-type record-name factory-fn-sym fields
                                  `(defn ~(with-meta factory-fn-sym

@@ -14,6 +14,7 @@
    [edamame.impl.parser]
    [sci.ctx-store :as store]
    [sci.impl.callstack :as cs]
+   #?(:cljd nil :clj [sci.impl.host-protocols])
    [sci.impl.interpreter :as i]
    [sci.impl.io :as sio]
    [sci.impl.macros :as macros]
@@ -83,7 +84,16 @@
   with `extend-type` and use `satisfies?`. Host code calling protocol
   methods on such instances dispatches into the sci implementations.
 
-  Options (ignored for protocols):
+  On the JVM, when `sym` names a protocol or a protocol method, sci code can
+  implement the protocol with `deftype`, `defrecord`, `reify` and, for types
+  created in sci, `extend-type`, `extend-protocol` and `extend`.
+  This extends the host protocol to the classes of sci instances, so
+  `clojure.core/satisfies?` returns true for every instance of a sci type
+  in host code.
+  A host class that the protocol is extended to after the copy is not seen
+  by the copied methods.
+
+  Options (ignored for protocols on ClojureScript):
 
   - `:name`: The name of the copied var. Defaults to the original var name.
   - `:copy-meta-from`: A symbol resolving to a var whose metadata (`:doc`,
@@ -106,10 +116,19 @@
                            :cljs #_:clj-kondo/ignore
                            sci.impl.copy-vars$macros/protocol-entry-form) sym info ns)
                       {:ns ~ns}))
-          `(sci.impl.copy-vars/copy-var ~sym ~ns ~(assoc opts :sci.impl/public true)))))))
+          (let [opts (assoc opts :sci.impl/public true)
+                opts #?(:clj (let [v (when-not (:ns &env) (c/resolve sym))]
+                               (if (and (var? v)
+                                        (not (contains? opts :init))
+                                        (sci.impl.host-protocols/copies-protocol? v))
+                                 (assoc opts :init `(sci.impl.host-protocols/copy-value (var ~sym) ~ns))
+                                 opts))
+                        :cljs opts)]
+            `(sci.impl.copy-vars/copy-var ~sym ~ns ~opts)))))))
 
 (defn copy-var*
-  "Copies Clojure var to SCI var. Runtime analog of compile time `copy-var`."
+  "Copies Clojure var to SCI var. Runtime analog of compile time `copy-var`.
+  On the JVM, copies protocols and protocol methods as `copy-var` does."
   [clojure-var sci-ns]
   (let [m (meta clojure-var)
         nm (:name m)
@@ -133,7 +152,11 @@
                 file (assoc :file file)
                 line (assoc :line line)
                 column (assoc :column column))]
-    (new-var nm @clojure-var new-m)))
+    (new-var nm
+             #?(:cljd @clojure-var
+                :clj (sci.impl.host-protocols/copy-value clojure-var sci-ns)
+                :cljs @clojure-var)
+             new-m)))
 
 (macros/deftime
   (defmacro with-bindings
@@ -421,7 +444,9 @@
             (let [m (:meta var)]
               (assoc ns-map var-name
                      (new-var var-name (if-let [var (:var var)]
-                                         @var
+                                         #?(:cljd @var
+                                            :clj (sci.impl.host-protocols/copy-value var sci-ns)
+                                            :cljs @var)
                                          (:val var))
                               (assoc m :ns sci-ns :name var-name)))))
           {}
@@ -465,7 +490,7 @@
     "Returns map of names to SCI vars as a result of copying public
   Clojure vars from ns-sym (a symbol). Attaches sci-ns (result of
   sci/create-ns) to meta. Copies :name, :macro :doc, :no-doc
-  and :argslists metadata.
+  and :argslists metadata. Copies protocols as `copy-var` does.
 
   Options:
 

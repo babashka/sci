@@ -8,6 +8,7 @@
                             extends? implements? type->str])
   (:require
    [sci.ctx-store :as store]
+   #?(:cljd nil :clj [sci.impl.host-protocols :as host-protocols])
    #?(:clj [sci.impl.interop :as interop])
    [sci.impl.core-protocols :as core-protocols]
    [sci.impl.deftype]
@@ -129,6 +130,9 @@
 (defn ^:private native-protocol? [proto-data]
   (boolean (and (map? proto-data) (:marker-setter proto-data))))
 
+(defn ^:private host-protocol? [proto-data]
+  (boolean (and (map? proto-data) (:sci.impl/host-protocol proto-data))))
+
 (defn ^:private native-method-impls
   "Builds the impls map consumed by -install-native-protocol! from
   extend-type/extend-protocol method bodies."
@@ -141,6 +145,16 @@
                   {:arities arities
                    :impl `(fn ~@bodies)}])))
         meths))
+
+(defn ^:private extend-host-form
+  "Returns a form that extends the copied Clojure protocol named proto to atype."
+  [atype proto meths]
+  `(sci.impl.protocols/-extend-host!
+    ~atype ~proto
+    ~(into {}
+           (map (fn [[meth-name & fn-body]]
+                  [(keyword (name meth-name)) `(fn ~@fn-body)]))
+           meths)))
 
 #?(:cljd nil
    :clj
@@ -157,18 +171,19 @@
     #?(:cljd nil
        :clj (when-let [msg (not-extendable-message proto)]
               (throw (IllegalArgumentException. ^String msg))))
-    (if (native-protocol? proto)
+    (if (or (native-protocol? proto) (host-protocol? proto))
       ;; native CLJS protocol: install on the sci type's JS prototype, at
       ;; every arity the protocol declares for each given method
-      #?(:cljs (-extend-native!
+      #?(:cljd nil
+         :clj (host-protocols/-extend! atype proto mmap)
+         :cljs (-extend-native!
                 atype proto
                 (into {}
                       (map (fn [[meth-name f]]
                              (let [msym (symbol (name meth-name))]
                                [msym {:arities (set (keys (:setters (get (:native-methods proto) msym))))
                                       :impl f}])))
-                      mmap))
-         :default nil)
+                      mmap)))
       (let [extend-via-metadata (:extend-via-metadata proto)
             proto-ns (:ns proto)
             pns (types/getName proto-ns)
@@ -299,9 +314,13 @@
                     (let [type #?(:cljd type
                                   :clj type
                                   :cljs (get cljs-type-symbols type type))]
-                      (if native?
+                      (cond
+                        native?
                         `(sci.impl.protocols/-extend-native!
                           ~type ~protocol-name ~(native-method-impls meths))
+                        (host-protocol? protocol-data)
+                        (extend-host-form type protocol-name meths)
+                        :else
                         `(do
                            ~@(process-methods ctx type meths pns extend-via-metadata)
                            (sci.impl.protocols/-extend-satisfies! (var ~protocol-name) ~type)))))
@@ -322,9 +341,13 @@
                     #?@(:cljd []
                         :clj [_ (when-let [msg (not-extendable-message proto-data)]
                                   (utils/throw-error-with-location msg form))])]
-                (if (native-protocol? proto-data)
+                (cond
+                  (native-protocol? proto-data)
                   `(sci.impl.protocols/-extend-native!
                     ~atype ~proto ~(native-method-impls meths))
+                  (host-protocol? proto-data)
+                  (extend-host-form atype proto meths)
+                  :else
                   (let [protocol-ns (:ns proto-data)
                         pns (str (types/getName protocol-ns))
                         extend-via-metadata (:extend-via-metadata proto-data)]
@@ -361,7 +384,7 @@
                              (not (identical? m default))))
                         (:methods protocol))))))
 
-(defn satisfies? [protocol obj]
+(defn- satisfies-sci? [protocol obj]
   (if-let [protocols (when #?(:cljd (instance? sci.impl.types/Reified obj)
                               :clj (instance? sci.impl.types.ICustomType obj)
                               ;; in CLJS we currently don't support mixing "classes" and protocols,
@@ -403,6 +426,13 @@
                (clojure.core/satisfies? p obj))
              (find-matching-non-default-method protocol obj)))))
 
+(defn satisfies? [protocol obj]
+  #?(:cljd (satisfies-sci? protocol obj)
+     :clj (if (host-protocol? protocol)
+            (host-protocols/satisfies-host? protocol obj)
+            (satisfies-sci? protocol obj))
+     :cljs (satisfies-sci? protocol obj)))
+
 ;; clojure.core/inst? only sees types that extended the host protocol, so it
 ;; misses sci types that implemented sci's clojure.core/Inst
 #?(:clj
@@ -415,9 +445,11 @@
      its body. A protocol extended to x's type with extend-type or
      extend-protocol does not count."
      [protocol x]
-     (or (when (instance? sci.impl.types.ICustomType x)
-           (contains? (types/getProtocols x) protocol))
-         (contains? (:implementers protocol) (type->str (types/type-impl x))))))
+     (if (host-protocol? protocol)
+       (host-protocols/implements-host? protocol x)
+       (or (when (instance? sci.impl.types.ICustomType x)
+             (contains? (types/getProtocols x) protocol))
+           (contains? (:implementers protocol) (type->str (types/type-impl x)))))))
 
 (defn instance-impl [clazz x]
   (cond
@@ -462,6 +494,8 @@
                                (not (identical? m (get (mms/methods-impl %) :default)))))
                           (:methods protocol)))
      :default
-     (boolean (some #(when-let [m (#?(:clj mms/get-method-impl :cljs get-method) % atype)]
-                       (not (identical? m (get (methods %) :default))))
-                    (:methods protocol)))))
+     (if #?(:clj (host-protocol? protocol) :cljs false)
+       #?(:clj (host-protocols/extends-host? protocol atype) :cljs nil)
+       (boolean (some #(when-let [m (#?(:clj mms/get-method-impl :cljs get-method) % atype)]
+                         (not (identical? m (get (methods %) :default))))
+                      (:methods protocol))))))
