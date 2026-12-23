@@ -14,7 +14,7 @@
    [edamame.impl.parser]
    [sci.ctx-store :as store]
    [sci.impl.callstack :as cs]
-   #?(:cljd nil :clj [sci.impl.host-protocols])
+   [sci.impl.copy-vars :as copy-vars]
    [sci.impl.interpreter :as i]
    [sci.impl.io :as sio]
    [sci.impl.macros :as macros]
@@ -144,11 +144,7 @@
                 file (assoc :file file)
                 line (assoc :line line)
                 column (assoc :column column))]
-    (new-var nm
-             #?(:cljd @clojure-var
-                :clj (sci.impl.host-protocols/copy-value clojure-var sci-ns)
-                :cljs @clojure-var)
-             new-m)))
+    (new-var nm (copy-vars/var-value clojure-var sci-ns) new-m)))
 
 (macros/deftime
   (defmacro with-bindings
@@ -436,9 +432,7 @@
             (let [m (:meta var)]
               (assoc ns-map var-name
                      (new-var var-name (if-let [var (:var var)]
-                                         #?(:cljd @var
-                                            :clj (sci.impl.host-protocols/copy-value var sci-ns)
-                                            :cljs @var)
+                                         (copy-vars/var-value var sci-ns)
                                          (:val var))
                               (assoc m :ns sci-ns :name var-name)))))
           {}

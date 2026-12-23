@@ -11,11 +11,18 @@
 
 (set! *warn-on-reflection* true)
 
-(defn host-protocol-var
-  "Returns the var of the Clojure protocol that x, the value of a Clojure var, represents, or nil if x is not a Clojure protocol."
+(defn protocol?
+  "Returns true if x is the value of a Clojure protocol var."
   [x]
-  (when (and (map? x) (:on-interface x) (contains? x :method-builders))
-    (:var x)))
+  (and (map? x) (some? (:on-interface x)) (contains? x :method-builders)))
+
+(defn related-protocol
+  "Returns the var of the Clojure protocol that clojure-var holds or is a method of, or nil if clojure-var is another var."
+  [^clojure.lang.Var clojure-var]
+  (when (.isBound clojure-var)
+    (let [method-of (:protocol (meta clojure-var))]
+      (cond (protocol? @clojure-var) (:var @clojure-var)
+            (and (var? method-of) (protocol? @method-of)) (:var @method-of)))))
 
 (defn- sci-impls
   "Returns the methods with which the SCI type or reify of x implements the protocol in protocol-var, or nil if it does not implement it.
@@ -99,30 +106,15 @@
                     (map (fn [k] [k (bridge-method protocol-var cache k)]))
                     (keys (:sigs @protocol-var)))))))
 
-(defn copy-value
-  "Returns the value for a SCI var in sci-ns that copies clojure-var.
-  Installs the bridge if clojure-var holds a Clojure protocol or one of its methods."
-  [^clojure.lang.Var clojure-var sci-ns]
-  (if-let [protocol-var (host-protocol-var @clojure-var)]
-    (do (install-bridge! protocol-var)
-        (assoc @protocol-var
-               :name (symbol protocol-var)
-               :ns sci-ns
-               :methods #{}
-               :sci.impl/host-protocol protocol-var))
-    (let [protocol-var (:protocol (meta clojure-var))]
-      (when (and (var? protocol-var) (host-protocol-var @protocol-var))
-        (install-bridge! protocol-var))
-      ;; deref after install-bridge!, which replaces the method fns
-      @clojure-var)))
-
-(defn copies-protocol?
-  "Returns true if clojure-var holds a Clojure protocol or one of its methods."
-  [^clojure.lang.Var clojure-var]
-  (let [protocol-var (:protocol (meta clojure-var))]
-    (boolean (and (.isBound clojure-var)
-                  (or (host-protocol-var @clojure-var)
-                      (and (var? protocol-var) (host-protocol-var @protocol-var)))))))
+(defn protocol-entry
+  "Returns the map that represents the Clojure protocol in protocol-var in SCI.
+  sci-ns is the SCI namespace it is copied to."
+  [protocol-var sci-ns]
+  (assoc @protocol-var
+         :name (symbol protocol-var)
+         :ns sci-ns
+         :methods #{}
+         :sci.impl/host-protocol protocol-var))
 
 (defn- directly-implements? [protocol-var t]
   (contains? (:sci.impl/inline-host-protocols (meta t)) protocol-var))

@@ -128,6 +128,21 @@
                  (when-not elide-vars deprecated) (assoc :deprecated deprecated))]
       varm)))
 
+(defn var-value
+  "Returns the value of clojure-var for a SCI var in sci-ns.
+  On the JVM, installs the bridge if clojure-var holds a Clojure protocol or one of its methods."
+  [clojure-var #?(:cljd _sci-ns :clj sci-ns :cljs _sci-ns)]
+  #?(:cljd @clojure-var
+     :clj (let [protocol-var (host-protocols/related-protocol clojure-var)]
+            (when protocol-var
+              (host-protocols/install-bridge! protocol-var))
+            ;; deref after install-bridge!, which replaces the method fns
+            (let [v @clojure-var]
+              (if (and protocol-var (host-protocols/protocol? v))
+                (host-protocols/protocol-entry protocol-var sci-ns)
+                v)))
+     :cljs @clojure-var))
+
 ;; separate deftime form, cljd host eval does not split top-level do
 (macros/deftime
   (defmacro macrofy [& args]
@@ -160,10 +175,10 @@
                                            (not (:ns &env))
                                            (not (contains? opts :init)))
                                   (let [v (resolve sym)]
-                                    (and (var? v) (host-protocols/copies-protocol? v))))
+                                    (and (var? v) (host-protocols/related-protocol v))))
                            :cljs nil)
           init (if host-protocol
-                 `(sci.impl.host-protocols/copy-value (var ~sym) ~ns)
+                 `(sci.impl.copy-vars/var-value (var ~sym) ~ns)
                  (:init opts sym))
           ;; Macros: can't take value of a macro symbol directly
           ;; Private vars: can't reference across namespaces with bare symbol
