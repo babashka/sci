@@ -34,6 +34,8 @@
 
 (defprotocol Other (other [this]))
 
+(def string-keys (sorted-map "a" 1))
+
 (create-ns 'sci.host-protocols-test.other)
 (binding [*ns* (the-ns 'sci.host-protocols-test.other)]
   (eval '(clojure.core/defprotocol Shape (area [this]))))
@@ -233,6 +235,10 @@
   (testing "copying a SCI var"
     (is (= 1 @(sci/copy-var* (sci/new-var 'x 1) host-ns)))
     (is (= 1 @(get (sci/-copy-ns {'x {:var (sci/new-var 'x 1)}} host-ns) 'x))))
+  (testing "copying a sorted map with string keys"
+    (is (= {"a" 1} @(sci/copy-var string-keys host-ns)))
+    (is (= {"a" 1} @(sci/copy-var* #'string-keys host-ns)))
+    (is (= {"a" 1} @(get (sci/copy-ns sci.host-protocols-test host-ns {:exclude [host-ns copied]}) 'string-keys))))
   (testing "copy-ns"
     (let [ctx (sci/init {:namespaces {'host (sci/copy-ns sci.host-protocols-test host-ns {:exclude [host-ns copied]})}})]
       (is (= 1 (sci/eval-string* ctx "(defrecord T [] host/Shape (area [_] 1)) (host/area (->T))")))))

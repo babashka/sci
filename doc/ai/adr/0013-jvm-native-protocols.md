@@ -72,6 +72,13 @@ The code is in `sci.impl.host-protocols`. It differs from the sketch above:
   extended the protocol to a superclass of the object, or to another interface
   it implements, Clojure may choose that implementation over the bridge.
 - Host classes, `Object` and `nil` are refused as extend targets in SCI.
+- In `deftype` and `defrecord`, a method of a copied protocol can be listed under
+  another copied protocol, but not under `Object` or a SCI protocol. A method of
+  a SCI protocol cannot be listed under a copied protocol. Clojure accepts a
+  method under any protocol or interface of the type. SCI protocols have the
+  same limit for methods listed under `Object`.
+- In `reify`, two copied protocols with the same method name and arity throw
+  "Can't have 2 overloads with same arity". SCI protocols do the same.
 - The `copy-var` macro of `sci.impl.copy-vars` detects a protocol, not the one
   of `sci.core`. Babashka exposes the `sci.core` macros to scripts, so a call to
   `resolve` there makes the Clojure compiler reachable in the native image and

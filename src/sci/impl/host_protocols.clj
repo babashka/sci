@@ -14,7 +14,8 @@
 (defn protocol?
   "Returns true if x is the value of a Clojure protocol var."
   [x]
-  (and (map? x) (contains? x :sigs) (var? (:var x))))
+  ;; a keyword lookup in a sorted map with other keys can throw
+  (and (map? x) (not (sorted? x)) (contains? x :sigs) (var? (:var x))))
 
 (defn related-protocol
   "Returns the var of the Clojure protocol that clojure-var holds or is a method of, or nil if clojure-var is another var, such as a SCI var."
