@@ -1,6 +1,6 @@
 (ns sci.interrupt-fn-test
   (:require
-   [clojure.test :refer [deftest is testing are]]
+   [clojure.test :refer [are deftest is testing]]
    [sci.core :as sci]
    [sci.interrupt :as interrupt]))
 
