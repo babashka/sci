@@ -1,6 +1,6 @@
 (ns sci.interrupt-fn-test
   (:require
-   [clojure.test :refer [deftest is testing]]
+   [clojure.test :refer [deftest is testing are]]
    [sci.core :as sci]
    [sci.interrupt :as interrupt]))
 
@@ -239,3 +239,13 @@
           ctx2 (sci/merge-opts ctx {:namespaces {'user {'x 1}}})]
       (is (thrown-with-msg? #?(:clj Exception :cljs js/Error) #"Interrupted"
             (sci/eval-string* ctx2 "(loop [] (recur))"))))))
+
+#?(:clj
+   (deftest replace-first-replaces-only-first-match-test
+     (doseq [opts [{} {:interrupt-fn (fn [])}]]
+       (let [ctx (sci/init (assoc opts :namespaces {'clojure.string interrupt/clojure-string}))]
+         (are [expr] (= "baa" (sci/eval-string* ctx expr))
+           "(clojure.string/replace-first \"aaa\" \"a\" \"b\")"
+           "(clojure.string/replace-first \"aaa\" \\a \\b)"
+           "(clojure.string/replace-first \"aaa\" #\"a\" \"b\")"
+           "(clojure.string/replace-first \"aaa\" #\"a\" (constantly \"b\"))")))))
