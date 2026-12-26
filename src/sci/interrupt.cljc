@@ -182,12 +182,12 @@
      (if (instance? java.util.regex.Pattern match)
        (let [ifn (get-interrupt-fn (store/get-ctx))]
          (if-not ifn
-           (str/replace s match replacement)
+           (str/replace-first s match replacement)
            (if (instance? CharSequence replacement)
               (.replaceFirst (re-matcher ^java.util.regex.Pattern match (InterruptibleCS. s ifn))
                              (.toString ^CharSequence replacement))
               (replace-first-by (InterruptibleCS. s ifn) match replacement))))
-       (str/replace s match replacement))))
+       (str/replace-first s match replacement))))
 
 #?(:clj
    (defn- sci-string-split
