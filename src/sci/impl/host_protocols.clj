@@ -25,10 +25,6 @@
       (cond (protocol? @clojure-var) (:var @clojure-var)
             (and (var? method-of) (protocol? @method-of)) (:var @method-of)))))
 
-(defn- sci-instance? [x]
-  (or (instance? SciTypeInstance x)
-      (instance? ICustomType x)))
-
 (defn- sci-impls
   "Returns the methods with which the SCI type or reify of x implements the protocol in protocol-var, or nil if it does not implement it.
   The keys are keywords for a SCI type and symbols for a reify."
@@ -55,12 +51,9 @@
           bridge-classes))
 
 (defn- host-impl
-  "Returns what clojure.core/find-protocol-impl returns for x without the bridges, or nil if the Clojure runtime does not support it."
+  "Returns what clojure.core/find-protocol-impl returns for x without the bridges."
   [protocol-var x]
-  (let [protocol @protocol-var]
-    ;; Jolt has neither :on-interface nor find-protocol-impl
-    (when (:on-interface protocol)
-      (find-protocol-impl (update protocol :impls without-bridges) x))))
+  (find-protocol-impl (update @protocol-var :impls without-bridges) x))
 
 (defn- no-impl [protocol-var method-key x]
   (throw (IllegalArgumentException.
@@ -167,10 +160,8 @@
   "Returns true if x satisfies protocol, a copied Clojure protocol."
   [protocol x]
   (let [protocol-var (:sci.impl/host-protocol protocol)]
-    (if (sci-instance? x)
-      (boolean (or (sci-impls protocol-var x)
-                   (host-impl protocol-var x)))
-      (clojure.core/satisfies? @protocol-var x))))
+    (boolean (or (sci-impls protocol-var x)
+                 (host-impl protocol-var x)))))
 
 (defn extends-host?
   "Returns true if atype, a SCI type or a class, extends protocol, a copied Clojure protocol."
@@ -188,6 +179,4 @@
       (instance? SciTypeInstance x)
       (directly-implements? protocol-var (types/-get-type x))
       (instance? ICustomType x) (some? (sci-impls protocol-var x))
-      :else (if-let [c (:on-interface @protocol-var)]
-              (instance? c x)
-              false))))
+      :else (instance? (:on-interface @protocol-var) x))))
