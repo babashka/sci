@@ -60,8 +60,9 @@
                                (when (and (map? p) (:sci.impl/host-protocol p))
                                  p)))
                            groups)
-           declares? (fn [idx impl]
-                       (contains? (:sigs (nth protocols idx)) (keyword (name (first impl)))))
+           declares? (fn [idx [method-name args]]
+                       (some #(= (count args) (count %))
+                             (get-in (nth protocols idx) [:sigs (keyword (name method-name)) :arglists])))
            first-idx (fn [pred] (first (filter pred (range (count groups)))))
            owner (fn [idx impl]
                    (let [p (nth protocols idx)]

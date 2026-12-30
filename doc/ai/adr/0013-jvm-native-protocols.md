@@ -79,9 +79,6 @@ The code is in `sci.impl.host-protocols`. It differs from the sketch above:
   a SCI protocol cannot be listed under a copied protocol. Clojure accepts a
   method under any protocol or interface of the type. SCI protocols have the
   same limit for methods listed under `Object`.
-- Methods are matched to a copied protocol by name, not by arity. If two copied
-  protocols declare the same method name with different arities, list each method
-  under its own protocol.
 - A type created through `:deftype-fn` does not support `extend-type`. For a
   copied protocol, `extends?` returns true, but `satisfies?` returns false and
   method calls throw. SCI protocols fail there too.

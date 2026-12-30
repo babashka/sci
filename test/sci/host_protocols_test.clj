@@ -38,7 +38,8 @@
 
 (create-ns 'sci.host-protocols-test.other)
 (binding [*ns* (the-ns 'sci.host-protocols-test.other)]
-  (eval '(clojure.core/defprotocol Shape (area [this]))))
+  (eval '(clojure.core/defprotocol Shape (area [this])))
+  (eval '(clojure.core/defprotocol Other (other [this x]))))
 
 (defrecord HostShape [n] Shape (area [_] n) (scaled [_ k] (* n k)))
 (extend-type Long Shape (area [x] x))
@@ -62,6 +63,8 @@
    'other (sci/copy-var* #'other host-ns)
    'Shape2 (sci/copy-var* (resolve 'sci.host-protocols-test.other/Shape) host-ns)
    'area2 (sci/copy-var* (resolve 'sci.host-protocols-test.other/area) host-ns)
+   'Other2 (sci/copy-var* (resolve 'sci.host-protocols-test.other/Other) host-ns)
+   'other2 (sci/copy-var* (resolve 'sci.host-protocols-test.other/other) host-ns)
    'host-shape (sci/new-var 'host-shape (->HostShape 5) {:ns host-ns})})
 
 (defn new-ctx [] (sci/init {:namespaces {'host copied}}))
@@ -103,6 +106,10 @@
                   "(defrecord T [] host/Shape host/Other (area [_] 1) (other [_] 2)) (->T)"]]
       (let [x (eval* form)]
         (is (= [1 2] [(area x) (other x)]) form))))
+  (testing "two protocols with the same method name and different arities"
+    (doseq [form ["(deftype T [] host/Other (other [_] 1) (other [_ x] [x]) host/Other2) (->T)"
+                  "(defrecord T [] host/Other (other [_] 1) (other [_ x] [x]) host/Other2) (->T)"]]
+      (is (= [1 [2]] (eval* (str "(let [t (do " form ")] [(host/other t) (host/other2 t 2)])"))) form)))
   (testing "two protocols with the same method name"
     (doseq [form ["(deftype T [] host/Shape (area [_] 1) host/Shape2 (area [_] 2)) (->T)"
                   "(defrecord T [] host/Shape (area [_] 1) host/Shape2 (area [_] 2)) (->T)"]]
