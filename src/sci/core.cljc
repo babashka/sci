@@ -4,7 +4,7 @@
                             binding future pmap alter-var-root
                             intern ns create-ns *1 *2 *3 *e
                             ns-name assert print-dup find-ns all-ns ns-name
-                            resolve])
+                            resolve satisfies?])
   (:require
    [clojure.core :as c]
    [clojure.string :as str]
@@ -15,6 +15,7 @@
    [sci.ctx-store :as store]
    [sci.impl.callstack :as cs]
    [sci.impl.copy-vars :as copy-vars]
+   #?(:cljd nil :clj [sci.impl.host-protocols :as host-protocols])
    [sci.impl.interpreter :as i]
    [sci.impl.io :as sio]
    [sci.impl.macros :as macros]
@@ -87,9 +88,9 @@
   On the JVM, when `sym` names a protocol or a protocol method, sci code can
   implement the protocol with `deftype`, `defrecord`, `reify` and, for types
   created in sci, `extend-type`, `extend-protocol` and `extend`.
-  This extends the host protocol to the classes of sci instances, so
-  `clojure.core/satisfies?` returns true for every instance of a sci type
-  in host code.
+  The host protocol stays unchanged. Host code calls a method on a sci
+  instance with the value of the copied method var and tests one with
+  `sci.core/satisfies?`.
 
   Options (ignored for protocols on ClojureScript):
 
@@ -143,6 +144,15 @@
                 line (assoc :line line)
                 column (assoc :column column))]
     (new-var nm (copy-vars/var-value clojure-var sci-ns) new-m)))
+
+#?(:cljd nil
+   :clj
+   (defn satisfies?
+     "Returns true if x satisfies protocol, a Clojure protocol.
+  Returns true for an instance of a sci type or reify that implements a copy of protocol.
+  Returns the result of `clojure.core/satisfies?` for other objects."
+     [protocol x]
+     (host-protocols/satisfies? (:var protocol) x)))
 
 (macros/deftime
   (defmacro with-bindings

@@ -61,11 +61,21 @@
    'prior (sci/copy-var* #'prior host-ns)
    'Other (sci/copy-var* #'Other host-ns)
    'other (sci/copy-var* #'other host-ns)
+   'Late (sci/copy-var* #'Late host-ns)
+   'late (sci/copy-var* #'late host-ns)
    'Shape2 (sci/copy-var* (resolve 'sci.host-protocols-test.other/Shape) host-ns)
    'area2 (sci/copy-var* (resolve 'sci.host-protocols-test.other/area) host-ns)
    'Other2 (sci/copy-var* (resolve 'sci.host-protocols-test.other/Other) host-ns)
    'other2 (sci/copy-var* (resolve 'sci.host-protocols-test.other/other) host-ns)
    'host-shape (sci/new-var 'host-shape (->HostShape 5) {:ns host-ns})})
+
+(def area* @(get copied 'area))
+(def scaled* @(get copied 'scaled))
+(def describe* @(get copied 'describe))
+(def map-kind* @(get copied 'map-kind))
+(def prior* @(get copied 'prior))
+(def other* @(get copied 'other))
+(def late* @(get copied 'late))
 
 (defn new-ctx [] (sci/init {:namespaces {'host copied}}))
 
@@ -74,16 +84,16 @@
 (deftest implement-in-body-test
   (testing "defrecord"
     (let [sq (eval* "(defrecord Sq [s] host/Shape (area [_] (* s s)) (scaled [_ k] (->Sq (* s k)))) (->Sq 3)")]
-      (is (= 9 (area sq)))
-      (is (= 36 (area (scaled sq 2))))
-      (is (= 16 (area (assoc sq :s 4))))))
+      (is (= 9 (area* sq)))
+      (is (= 36 (area* (scaled* sq 2))))
+      (is (= 16 (area* (assoc sq :s 4))))))
   (testing "deftype"
-    (is (= 9 (area (eval* "(deftype Sq [s] host/Shape (area [_] (* s s))) (->Sq 3)")))))
+    (is (= 9 (area* (eval* "(deftype Sq [s] host/Shape (area [_] (* s s))) (->Sq 3)")))))
   (testing "deftype with a mutable field"
     (let [c (eval* "(deftype C [^:unsynchronized-mutable n] host/Shape (area [_] (set! n (inc n)) n)) (->C 0)")]
-      (is (= [1 2] [(area c) (area c)]))))
+      (is (= [1 2] [(area* c) (area* c)]))))
   (testing "reify"
-    (is (= 42 (area (eval* "(reify host/Shape (area [_] 42))")))))
+    (is (= 42 (area* (eval* "(reify host/Shape (area [_] 42))")))))
   (testing "calls from SCI"
     (is (= [9 42] (eval* "(defrecord Sq [s] host/Shape (area [_] (* s s)))
                           [(host/area (->Sq 3)) (host/area (reify host/Shape (area [_] 42)))]"))))
@@ -95,17 +105,17 @@
                   "(deftype T [] host/Shape (scaled [_ k] [k]) host/Shape (scaled [_ k e] [k e])) (->T)"
                   "(deftype T [] host/Other (scaled [_ k] [k]) host/Shape (scaled [_ k e] [k e])) (->T)"]]
       (let [x (eval* form)]
-        (is (= [[1] [1 2]] [(scaled x 1) (scaled x 1 2)]) form))))
+        (is (= [[1] [1 2]] [(scaled* x 1) (scaled* x 1 2)]) form))))
   (testing "recur in a method"
-    (is (= 0 (scaled (eval* "(deftype T [] host/Shape (scaled [_ k] (if (pos? k) (recur (dec k)) k))) (->T)") 3)))
-    (is (= 0 (scaled (eval* "(defrecord T [] host/Shape (scaled [_ k] (if (pos? k) (recur (dec k)) k))) (->T)") 3))))
+    (is (= 0 (scaled* (eval* "(deftype T [] host/Shape (scaled [_ k] (if (pos? k) (recur (dec k)) k))) (->T)") 3)))
+    (is (= 0 (scaled* (eval* "(defrecord T [] host/Shape (scaled [_ k] (if (pos? k) (recur (dec k)) k))) (->T)") 3))))
   (testing "instance? of the type inside a method"
-    (is (true? (area (eval* "(defrecord T [] host/Shape (area [this] (instance? T this))) (->T)")))))
+    (is (true? (area* (eval* "(defrecord T [] host/Shape (area [this] (instance? T this))) (->T)")))))
   (testing "a method listed under another protocol"
     (doseq [form ["(deftype T [] host/Shape host/Other (area [_] 1) (other [_] 2)) (->T)"
                   "(defrecord T [] host/Shape host/Other (area [_] 1) (other [_] 2)) (->T)"]]
       (let [x (eval* form)]
-        (is (= [1 2] [(area x) (other x)]) form))))
+        (is (= [1 2] [(area* x) (other* x)]) form))))
   (testing "two protocols with the same method name and different arities"
     (doseq [form ["(deftype T [] host/Other (other [_] 1) (other [_ x] [x]) host/Other2) (->T)"
                   "(defrecord T [] host/Other (other [_] 1) (other [_ x] [x]) host/Other2) (->T)"]]
@@ -149,37 +159,36 @@
 (deftest missing-implementation-test
   (testing "a method left out throws, also if the host extended Object"
     (is (thrown-with-msg? IllegalArgumentException #"No implementation of method: :scaled of protocol: #'sci.host-protocols-test/Shape found for class: user.T"
-                          (scaled (eval* "(defrecord T [] host/Shape (area [_] 1)) (->T)") 1)))
+                          (scaled* (eval* "(defrecord T [] host/Shape (area [_] 1)) (->T)") 1)))
     (is (thrown-with-msg? IllegalArgumentException #"No implementation of method: :describe"
-                          (describe (eval* "(deftype T [] host/WithObject) (->T)"))))
+                          (describe* (eval* "(deftype T [] host/WithObject) (->T)"))))
     (is (thrown-with-msg? IllegalArgumentException #"No implementation of method: :area"
-                          (area (eval* "(reify host/Shape)")))))
+                          (area* (eval* "(reify host/Shape)")))))
   (testing "a type without the protocol throws"
     (is (thrown-with-msg? IllegalArgumentException #"No implementation of method: :area"
-                          (area (eval* "(defrecord T []) (->T)"))))))
+                          (area* (eval* "(defrecord T []) (->T)"))))))
 
 (deftest host-implementation-test
   (testing "a SCI type without the protocol uses the host implementation"
-    (is (= :object (describe (eval* "(deftype T []) (->T)"))))
-    (is (= :object (describe (eval* "(defrecord T []) (->T)"))))
-    (is (= :object (describe (eval* "(reify host/Shape)"))))
-    (is (= :map (map-kind (eval* "(defrecord T []) (->T)")))))
+    (is (= :object (describe* (eval* "(deftype T []) (->T)"))))
+    (is (= :object (describe* (eval* "(defrecord T []) (->T)"))))
+    (is (= :object (describe* (eval* "(reify host/Shape)"))))
+    (is (= :map (map-kind* (eval* "(defrecord T []) (->T)")))))
   (testing "the implementation of a SCI type goes before the host implementation"
-    (is (= :sci (describe (eval* "(defrecord T [] host/WithObject (describe [_] :sci)) (->T)"))))
-    (is (= :sci (map-kind (eval* "(defrecord T [] host/WithMap (map-kind [_] :sci)) (->T)")))))
+    (is (= :sci (describe* (eval* "(defrecord T [] host/WithObject (describe [_] :sci)) (->T)"))))
+    (is (= :sci (map-kind* (eval* "(defrecord T [] host/WithMap (map-kind [_] :sci)) (->T)")))))
   (testing "a host extension to SciRecord before the copy is kept"
-    (is (= :host (prior (eval* "(defrecord T []) (->T)"))))
-    (is (= :sci (prior (eval* "(defrecord T [] host/Prior (prior [_] :sci)) (->T)")))))
+    (is (= :host (prior* (eval* "(defrecord T []) (->T)"))))
+    (is (= :sci (prior* (eval* "(defrecord T [] host/Prior (prior [_] :sci)) (->T)")))))
   (testing "host objects"
     (is (= [5 3 :object :nil]
            (eval* "[(host/area host/host-shape) (host/area 3) (host/describe \"s\") (host/describe nil)]"))))
-  (testing "a host extension after the copy replaces a cached host implementation"
-    (let [_ (sci/copy-var* #'Late host-ns)
-          x (eval* "(defrecord T []) (->T)")]
+  (testing "a host extension after the copy applies to SCI instances"
+    (let [x (eval* "(defrecord T []) (->T)")]
       (extend-type Object Late (late [_] 1))
-      (is (= 1 (late x)))
+      (is (= 1 (late* x)))
       (extend-type clojure.lang.IPersistentMap Late (late [_] 2))
-      (is (= 2 (late x)))))
+      (is (= 2 (late* x)))))
   (testing "a host extension after the copy is visible to SCI"
     (let [ctx (sci/init {:namespaces {'host {'LateClass (sci/copy-var LateClass host-ns)
                                              'late-class (sci/copy-var late-class host-ns)
@@ -187,6 +196,25 @@
       (extend-type String LateClass (late-class [s] [s]))
       (is (= [["a"] ["b"] true]
              (sci/eval-string* ctx "[(host/late-class \"a\") (host/late-class* \"b\") (satisfies? host/LateClass \"a\")]"))))))
+
+(deftest host-code-test
+  (let [[sq plain typ re ext] (eval* "(defrecord Sq [s] host/Shape (area [_] (* s s)))
+                                      (defrecord Plain [])
+                                      (deftype T [] host/Shape)
+                                      (defrecord E []) (extend-type E host/Shape (area [_] 1))
+                                      [(->Sq 3) (->Plain) (->T) (reify host/Shape) (->E)]")]
+    (testing "clojure.core/satisfies? returns false for SCI instances"
+      (is (= [false false false false false] (mapv #(satisfies? Shape %) [sq plain typ re ext]))))
+    (testing "a host method called directly throws for a SCI instance"
+      (is (thrown-with-msg? IllegalArgumentException #"No implementation of method: :area"
+                            (area sq))))
+    (testing "sci/satisfies?"
+      (is (= [true false true true true] (mapv #(sci/satisfies? Shape %) [sq plain typ re ext])))
+      (is (= [true true false false] (mapv #(sci/satisfies? Shape %) [(->HostShape 1) 3 "s" nil])))
+      (is (= [true true] (mapv #(sci/satisfies? WithObject %) [plain nil]))))
+    (testing "sci/satisfies? chooses between a method call and a field"
+      (let [render (fn [x] (if (sci/satisfies? Shape x) (area* x) (:area x)))]
+        (is (= [9 4] [(render sq) (render (eval* "(defrecord Duck [area]) (->Duck 4)"))]))))))
 
 (deftest metadata-test
   (is (= :meta (eval* "(defrecord T [])
@@ -249,9 +277,10 @@
   (testing "copy-ns"
     (let [ctx (sci/init {:namespaces {'host (sci/copy-ns sci.host-protocols-test host-ns {:exclude [host-ns copied]})}})]
       (is (= 1 (sci/eval-string* ctx "(defrecord T [] host/Shape (area [_] 1)) (host/area (->T))")))))
-  (testing "copying twice keeps the protocol unchanged"
+  (testing "copying and implementing keeps the host protocol unchanged"
     (let [before Shape]
       (sci/copy-var* #'Shape host-ns)
+      (eval* "(defrecord T [] host/Shape (area [_] 1)) (deftype U [] host/Shape) (reify host/Shape)")
       (is (identical? before Shape))))
   (testing "copy-var keeps its options and metadata"
     (is (= 1 (sci/eval-string* (sci/init {:namespaces {'host {'surface (sci/copy-var area host-ns {:name 'surface})
@@ -263,18 +292,18 @@
   (testing "types with the same name in two contexts have their own implementation"
     (let [[a b] (for [n [1 2]]
                   (sci/eval-string* (new-ctx) (format "(defrecord T [] host/Shape (area [_] %s)) (->T)" n)))]
-      (is (= [1 2] [(area a) (area b)]))))
+      (is (= [1 2] [(area* a) (area* b)]))))
   (testing "each context calls its own implementation"
     (doseq [form ["(defrecord T [] host/Shape (area [_] %1$s)) [(host/area (->T)) (->T)]"
                   "(defrecord T []) (extend-type T host/Shape (area [_] %1$s)) [(host/area (->T)) (->T)]"
                   "(let [x (reify host/Shape (area [_] %1$s))] [(host/area x) x])"]]
       (let [[[a x] [b y]] (mapv #(sci/eval-string* (new-ctx) (format form %)) [1 2])]
-        (is (= [1 2 1 2] [a b (area x) (area y)]) form))))
+        (is (= [1 2 1 2] [a b (area* x) (area* y)]) form))))
   (testing "an implementation in one context does not apply to another"
     (eval* "(defrecord T [] host/Shape (area [_] 1))")
     (is (false? (eval* "(defrecord T []) (satisfies? host/Shape (->T))")))
     (is (thrown-with-msg? IllegalArgumentException #"No implementation of method: :area"
-                          (area (eval* "(defrecord T []) (->T)"))))))
+                          (area* (eval* "(defrecord T []) (->T)"))))))
 
 (defn make-type [{:keys [methods protocols]}]
   (opts/default-reify-fn {:interfaces #{} :methods methods :protocols protocols}))

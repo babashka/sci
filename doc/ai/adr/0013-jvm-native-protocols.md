@@ -54,25 +54,18 @@ rounds combined; reuses the concepts, none of the code.
 
 The code is in `sci.impl.host-protocols`. It differs from the sketch above:
 
-- The bridge is installed when a protocol or one of its methods is copied, not
-  on first implementation. Host `satisfies?` then gives the same answer for a
-  sci instance before and after another context implements the protocol. The
-  cost is that it over-reports from the copy on.
-- `clojure.core/extend` replaces the method fns. A copied method is therefore a
-  fn that derefs the host var on each call, so SCI code sees host extensions
-  made after the copy. Host code that stored a method fn before the copy, such
-  as `(def f area)`, does not see SCI implementations through that fn.
-- `extend` first changes the protocol and then replaces the method fns. If
-  another thread extends the protocol during a copy, it can put back method fns
-  without the bridge. SCI implementations are then not found until the next
-  `extend`. Copy a protocol before other threads extend it.
-- The bridge falls back to the implementation the host would use without it,
-  for example one on `Object` or `IPersistentMap`. The lookup costs about 4 us,
-  so each bridge caches it per class until `:impls` of the protocol changes.
-  A cached call takes about 45 ns, against 5 to 16 ns without a bridge.
-- Objects created with `reify` are bridged through the `ICustomType` interface. If the host
-  extended the protocol to a superclass of the object, or to another interface
-  it implements, Clojure may choose that implementation over the bridge.
+- The host protocol is not extended, so there is no bridge. With a bridge on
+  `SciRecord`, `SciType` and `ICustomType`, `clojure.core/satisfies?` returns
+  true in host code for every sci instance. That broke host code that chooses
+  a branch with `satisfies?`, such as `indexing-reader?` of tools.reader in
+  babashka and `transfer-editor!` in kmet.
+- A copied method is a fn. For a sci instance whose type implements the
+  protocol it calls the implementation in the Type table. For every other
+  object it derefs the host method var and calls that, so host extensions made
+  after the copy apply.
+- Host code reaches sci implementations through the value of the copied method
+  var and tests an object with `sci.core/satisfies?`. A host method called
+  directly on a sci instance throws, as before the copy.
 - Host classes, `Object` and `nil` are refused as extend targets in SCI.
 - In `deftype` and `defrecord`, a method of a copied protocol can be listed under
   another copied protocol, but not under `Object` or a SCI protocol. A method of

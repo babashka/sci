@@ -130,14 +130,13 @@
 
 (defn var-value
   "Returns the value of clojure-var for a SCI var in sci-ns.
-  On the JVM, installs the bridge if clojure-var holds a Clojure protocol or one of its methods."
+  On the JVM, returns the SCI representation of a Clojure protocol or protocol method."
   [clojure-var #?(:cljd _sci-ns :clj sci-ns :cljs _sci-ns)]
   #?(:cljd @clojure-var
      :clj (if-let [protocol-var (host-protocols/related-protocol clojure-var)]
-            (do (host-protocols/install-bridge! protocol-var)
-                (if (host-protocols/protocol? @clojure-var)
-                  (host-protocols/protocol-entry protocol-var sci-ns)
-                  (host-protocols/method-fn clojure-var)))
+            (if (host-protocols/protocol? @clojure-var)
+              (host-protocols/protocol-entry protocol-var sci-ns)
+              (host-protocols/method-fn clojure-var))
             @clojure-var)
      :cljs @clojure-var))
 
