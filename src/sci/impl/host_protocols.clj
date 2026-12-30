@@ -2,7 +2,8 @@
   {:no-doc true}
   (:refer-clojure :exclude [satisfies?])
   (:require
-   [sci.impl.types :as types])
+   [sci.impl.types :as types]
+   [sci.lang])
   (:import
    [sci.impl.types ICustomType SciTypeInstance]))
 
