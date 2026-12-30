@@ -88,13 +88,21 @@
 (defn- directly-implements? [protocol-var t]
   (contains? (:sci.impl/inline-host-protocols (meta t)) protocol-var))
 
+(defn- host-meta
+  "Returns impls keyed by the symbols that the Clojure protocol in protocol-var looks up in the metadata of an object, or nil if the protocol does not set :extend-via-metadata."
+  [^clojure.lang.Var protocol-var impls]
+  (when (:extend-via-metadata @protocol-var)
+    (let [protocol-ns (str (.ns protocol-var))]
+      (into {} (map (fn [[k f]] [(symbol protocol-ns (name k)) f])) impls))))
+
 (defn -implement!
   "Records impls, a map of method keyword to fn, as the implementation of protocol in the body of SCI type t."
   [t protocol impls]
   (let [protocol-var (:sci.impl/host-protocol protocol)]
     (alter-meta! t #(-> %
                         (update :sci.impl/inline-host-protocols (fnil conj #{}) protocol-var)
-                        (update-in [:sci.impl/host-impls protocol-var] merge impls)))
+                        (update-in [:sci.impl/host-impls protocol-var] merge impls)
+                        (update :sci.impl/host-meta merge (host-meta protocol-var impls))))
     nil))
 
 (defn -extend!
@@ -110,7 +118,9 @@
     (when (directly-implements? protocol-var t)
       (throw (IllegalArgumentException.
               (str t " already directly implements protocol: " (:name protocol)))))
-    (alter-meta! t assoc-in [:sci.impl/host-impls protocol-var] (or impls {}))
+    (alter-meta! t #(-> %
+                        (assoc-in [:sci.impl/host-impls protocol-var] (or impls {}))
+                        (update :sci.impl/host-meta merge (host-meta protocol-var impls))))
     nil))
 
 (defn satisfies?
