@@ -256,7 +256,18 @@
   (testing "types with the same name in two contexts have their own implementation"
     (let [[a b] (for [n [1 2]]
                   (sci/eval-string* (new-ctx) (format "(defrecord T [] host/Shape (area [_] %s)) (->T)" n)))]
-      (is (= [1 2] [(area a) (area b)])))))
+      (is (= [1 2] [(area a) (area b)]))))
+  (testing "each context calls its own implementation"
+    (doseq [form ["(defrecord T [] host/Shape (area [_] %1$s)) [(host/area (->T)) (->T)]"
+                  "(defrecord T []) (extend-type T host/Shape (area [_] %1$s)) [(host/area (->T)) (->T)]"
+                  "(let [x (reify host/Shape (area [_] %1$s))] [(host/area x) x])"]]
+      (let [[[a x] [b y]] (mapv #(sci/eval-string* (new-ctx) (format form %)) [1 2])]
+        (is (= [1 2 1 2] [a b (area x) (area y)]) form))))
+  (testing "an implementation in one context does not apply to another"
+    (eval* "(defrecord T [] host/Shape (area [_] 1))")
+    (is (false? (eval* "(defrecord T []) (satisfies? host/Shape (->T))")))
+    (is (thrown-with-msg? IllegalArgumentException #"No implementation of method: :area"
+                          (area (eval* "(defrecord T []) (->T)"))))))
 
 (defn make-type [{:keys [methods protocols]}]
   (opts/default-reify-fn {:interfaces #{} :methods methods :protocols protocols}))
