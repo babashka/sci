@@ -60,7 +60,12 @@ The code is in `sci.impl.host-protocols`. It differs from the sketch above:
   cost is that it over-reports from the copy on.
 - `clojure.core/extend` replaces the method fns. A copied method is therefore a
   fn that derefs the host var on each call, so SCI code sees host extensions
-  made after the copy.
+  made after the copy. Host code that stored a method fn before the copy, such
+  as `(def f area)`, does not see SCI implementations through that fn.
+- `extend` first changes the protocol and then replaces the method fns. If
+  another thread extends the protocol during a copy, it can put back method fns
+  without the bridge. SCI implementations are then not found until the next
+  `extend`. Copy a protocol before other threads extend it.
 - The bridge falls back to the implementation the host would use without it,
   for example one on `Object` or `IPersistentMap`. The lookup costs about 4 us,
   so each bridge caches it per class until `:impls` of the protocol changes.
@@ -74,6 +79,12 @@ The code is in `sci.impl.host-protocols`. It differs from the sketch above:
   a SCI protocol cannot be listed under a copied protocol. Clojure accepts a
   method under any protocol or interface of the type. SCI protocols have the
   same limit for methods listed under `Object`.
+- Methods are matched to a copied protocol by name, not by arity. If two copied
+  protocols declare the same method name with different arities, list each method
+  under its own protocol.
+- A type created through `:deftype-fn` does not support `extend-type`. For a
+  copied protocol, `extends?` returns true, but `satisfies?` returns false and
+  method calls throw. SCI protocols fail there too.
 - In `reify`, two copied protocols with the same method name and arity throw
   "Can't have 2 overloads with same arity". SCI protocols do the same.
 - The `copy-var` macro of `sci.impl.copy-vars` detects a protocol, not the one
