@@ -15,12 +15,15 @@
   (and (map? x) (not (sorted? x)) (contains? x :sigs) (var? (:var x))))
 
 (defn related-protocol
-  "Returns the var of the Clojure protocol that clojure-var holds or is a method of, or nil if clojure-var is another var, such as a SCI var."
+  "Returns the var of the Clojure protocol that clojure-var holds or is a method var of, or nil if clojure-var is another var, such as a SCI var."
   [clojure-var]
   (when (and (var? clojure-var) (.isBound ^clojure.lang.Var clojure-var))
     (let [method-of (:protocol (meta clojure-var))]
       (cond (protocol? @clojure-var) (:var @clojure-var)
-            (and (var? method-of) (protocol? @method-of)) (:var @method-of)))))
+            (and (var? method-of)
+                 (protocol? @method-of)
+                 (contains? (:method-builders @method-of) clojure-var))
+            (:var @method-of)))))
 
 (defn- sci-impls
   "Returns the methods with which the SCI type or reify of x implements the protocol in protocol-var, or nil if it does not implement it.
@@ -34,6 +37,12 @@
                 (types/getProtocols x))
       (or (types/getMethods x) {}))))
 
+(defn- in-body?
+  "Returns true if x is a reify, or an instance of a SCI type that implements the protocol in protocol-var in its body."
+  [protocol-var x]
+  (or (not (instance? SciTypeInstance x))
+      (contains? (:sci.impl/inline-host-protocols (meta (types/-get-type x))) protocol-var)))
+
 (defn- no-impl [protocol-var method-key x]
   (throw (IllegalArgumentException.
           (str "No implementation of method: " method-key
@@ -42,14 +51,19 @@
 
 (defn method-fn
   "Returns a fn that calls the implementation of a SCI type or reify for method-var, the var of a Clojure protocol method.
+  An implementation in the body of a type or reify goes first, then one in the metadata of the object if the protocol sets :extend-via-metadata, then one added with extend.
   For other objects it calls the current value of method-var."
   [method-var]
   (let [protocol-var (:protocol (meta method-var))
         method-sym (:name (meta method-var))
         method-key (keyword method-sym)
+        meta-key (when (:extend-via-metadata @protocol-var)
+                   (symbol method-var))
         find-method (fn [x]
                       (if-let [impls (sci-impls protocol-var x)]
-                        (or (get impls method-key)
+                        (or (when (and meta-key (not (in-body? protocol-var x)))
+                              (get (meta x) meta-key))
+                            (get impls method-key)
                             (get impls method-sym)
                             (no-impl protocol-var method-key x))
                         @method-var))]
@@ -99,15 +113,19 @@
     nil))
 
 (defn satisfies?
-  "Returns true if x satisfies the Clojure protocol in protocol-var."
-  [protocol-var x]
-  (boolean (or (sci-impls protocol-var x)
-               (find-protocol-impl @protocol-var x))))
+  "Returns true if x satisfies protocol, the value of a Clojure protocol var or of its copy.
+  Throws if protocol is another value."
+  [protocol x]
+  (when-not (protocol? protocol)
+    (throw (IllegalArgumentException. (str "Not a Clojure protocol: " (pr-str protocol)))))
+  (let [protocol-var (:var protocol)]
+    (boolean (or (sci-impls protocol-var x)
+                 (find-protocol-impl @protocol-var x)))))
 
 (defn satisfies-host?
   "Returns true if x satisfies protocol, a copied Clojure protocol."
   [protocol x]
-  (satisfies? (:sci.impl/host-protocol protocol) x))
+  (satisfies? protocol x))
 
 (defn extends-host?
   "Returns true if atype, a SCI type or a class, extends protocol, a copied Clojure protocol."

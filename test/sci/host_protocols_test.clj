@@ -36,6 +36,8 @@
 
 (def string-keys (sorted-map "a" 1))
 
+(def ^{:protocol #'Shape} renamed area)
+
 (create-ns 'sci.host-protocols-test.other)
 (binding [*ns* (the-ns 'sci.host-protocols-test.other)]
   (eval '(clojure.core/defprotocol Shape (area [this])))
@@ -212,13 +214,34 @@
       (is (= [true false true true true] (mapv #(sci/satisfies? Shape %) [sq plain typ re ext])))
       (is (= [true true false false] (mapv #(sci/satisfies? Shape %) [(->HostShape 1) 3 "s" nil])))
       (is (= [true true] (mapv #(sci/satisfies? WithObject %) [plain nil]))))
+    (testing "sci/satisfies? with a marker protocol"
+      (is (= [true false]
+             (mapv #(sci/satisfies? Marker %)
+                   (eval* "(defrecord M [] host/Marker) [(->M) (reify host/Shape)]")))))
+    (testing "sci/satisfies? with the value of a copied protocol var"
+      (is (= [true false] (mapv #(sci/satisfies? @(get copied 'Shape) %) [sq plain]))))
+    (testing "sci/satisfies? throws if the first argument is not a Clojure protocol"
+      (doseq [x [nil :k String #'Shape {} (eval* "(defprotocol P) P")]]
+        (is (thrown-with-msg? IllegalArgumentException #"Not a Clojure protocol"
+                              (sci/satisfies? x sq)))))
     (testing "sci/satisfies? chooses between a method call and a field"
       (let [render (fn [x] (if (sci/satisfies? Shape x) (area* x) (:area x)))]
         (is (= [9 4] [(render sq) (render (eval* "(defrecord Duck [area]) (->Duck 4)"))]))))))
 
 (deftest metadata-test
-  (is (= :meta (eval* "(defrecord T [])
-                       (host/via (with-meta (->T) {'sci.host-protocols-test/via (fn [_] :meta)}))"))))
+  (let [via-meta (fn [form]
+                   (eval* (str "(host/via (with-meta " form " {'sci.host-protocols-test/via (fn [_] :meta)}))")))]
+    (testing "an implementation in the body goes before metadata"
+      (is (= :body (via-meta "(do (defrecord T [] host/ViaMeta (via [_] :body)) (->T))")))
+      (is (= :reify (via-meta "(reify host/ViaMeta (via [_] :reify))"))))
+    (testing "metadata goes before extend-type"
+      (is (= :meta (via-meta "(do (defrecord T []) (extend-type T host/ViaMeta (via [_] :extend)) (->T))")))
+      (is (= :meta (via-meta "(do (defrecord T []) (extend-type T host/ViaMeta) (->T))"))))
+    (testing "metadata on an instance without an implementation"
+      (is (= :meta (via-meta "(do (defrecord T []) (->T))")))))
+  (testing "metadata is ignored without :extend-via-metadata"
+    (is (= :extend (eval* "(defrecord T []) (extend-type T host/Shape (area [_] :extend))
+                           (host/area (with-meta (->T) {'sci.host-protocols-test/area (fn [_] :meta)}))")))))
 
 (deftest satisfies-test
   (is (= {:record true :type true :reify true :extended true :marker true
@@ -267,6 +290,9 @@
     (let [ctx (sci/init {:namespaces {'host {'Private (sci/copy-var Private host-ns)
                                              'private-method (sci/copy-var private-method host-ns)}}})]
       (is (= 1 (sci/eval-string* ctx "(host/private-method (reify host/Private (private-method [_] 1)))")))))
+  (testing "a var with :protocol metadata that is not a method var is copied as a plain value"
+    (is (identical? renamed @(sci/copy-var* #'renamed host-ns)))
+    (is (identical? renamed @(sci/copy-var renamed host-ns))))
   (testing "copying a SCI var"
     (is (= 1 @(sci/copy-var* (sci/new-var 'x 1) host-ns)))
     (is (= 1 @(get (sci/-copy-ns {'x {:var (sci/new-var 'x 1)}} host-ns) 'x))))

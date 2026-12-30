@@ -91,6 +91,7 @@
   The host protocol stays unchanged. Host code calls a method on a sci
   instance with the value of the copied method var and tests one with
   `sci.core/satisfies?`.
+  A copied host fn that calls the method itself throws for a sci instance.
 
   Options (ignored for protocols on ClojureScript):
 
@@ -148,11 +149,13 @@
 #?(:cljd nil
    :clj
    (defn satisfies?
-     "Returns true if x satisfies protocol, a Clojure protocol.
+     "Returns true if x satisfies protocol, the value of a Clojure protocol var or of its copy.
   Returns true for an instance of a sci type or reify that implements a copy of protocol.
-  Returns the result of `clojure.core/satisfies?` for other objects."
+  Returns the result of `clojure.core/satisfies?` for other objects.
+  Throws if protocol is another value.
+  JVM only."
      [protocol x]
-     (host-protocols/satisfies? (:var protocol) x)))
+     (host-protocols/satisfies? protocol x)))
 
 (macros/deftime
   (defmacro with-bindings

@@ -66,6 +66,14 @@ The code is in `sci.impl.host-protocols`. It differs from the sketch above:
 - Host code reaches sci implementations through the value of the copied method
   var and tests an object with `sci.core/satisfies?`. A host method called
   directly on a sci instance throws, as before the copy.
+- An implementation in the body of a type or `reify` goes first, then one in
+  the metadata of the object if the protocol sets `:extend-via-metadata`, then
+  one added with `extend`. Clojure uses the same order.
+- A host fn that calls the method itself, such as `(defn wrapper [x] (area x))`
+  or `(def alias-area area)`, throws for a sci instance after it is copied.
+  This applies to every such fn in a library copied with `copy-ns`. A var with
+  `:protocol` metadata that is not a method var of that protocol is copied as
+  a plain value.
 - Host classes, `Object` and `nil` are refused as extend targets in SCI.
 - In `deftype` and `defrecord`, a method of a copied protocol can be listed under
   another copied protocol, but not under `Object` or a SCI protocol. A method of
@@ -88,7 +96,7 @@ The code is in `sci.impl.host-protocols`. It differs from the sketch above:
 INTERFACES. Classes are closed; babashka's native image closes class
 definition at build time. Options, ranked:
 
-1. Curated stub tier + the same Type-table bridge. Generate at bb build
+1. Curated stub tier + the same Type table. Generate at bb build
    (from config) a small lattice of stub classes: map-like
    (IPersistentMap pulls in ILookup/Associative/Counted/Seqable/IObj),
    seq-like, fn-like, deref-like. Stub methods delegate through the
@@ -115,4 +123,4 @@ regain `defineClass`.
 
 Half 1 first: self-contained, symmetric with #639, immediate wins in bb
 (Datafiable, CollReduce, lib protocols). Then the bb stub-tier upgrade as
-a separate babashka-side project sharing the Type-table bridge.
+a separate babashka-side project sharing the Type table.
