@@ -13,6 +13,9 @@ and at what cost?
 
 ## Half 1: real Clojure protocols - fakeable, no bytecode
 
+This section is the first sketch. The bridge and the payoff it describes were
+not built. "Implementation of half 1" below describes the code.
+
 JVM protocol fns dispatch via an interface fast path and then a runtime
 registry keyed by CLASS (`find-protocol-impl`, populated by
 `clojure.core/extend` - plain data, GraalVM-safe). The registry is the JVM
@@ -109,6 +112,9 @@ The code is in `sci.impl.host-protocols`. It differs from the sketch above:
   `:protocol` metadata that is not a method var of that protocol is copied as
   a plain value.
 - Host classes, `Object` and `nil` are refused as extend targets in SCI.
+  Babashka therefore keeps its multimethods for `Datafiable` and `Navigable`,
+  because scripts extend those to host classes. To replace them, a copied
+  protocol needs extensions to host classes that are stored in the context.
 - In `deftype` and `defrecord`, a method of a copied protocol can be listed under
   another copied protocol, but not under `Object` or a SCI protocol. A method of
   a SCI protocol cannot be listed under a copied protocol. Clojure accepts a
@@ -155,6 +161,7 @@ regain `defineClass`.
 
 ## Suggested order if implemented
 
-Half 1 first: self-contained, symmetric with #639, immediate wins in bb
-(Datafiable, CollReduce, lib protocols). Then the bb stub-tier upgrade as
-a separate babashka-side project sharing the Type table.
+Half 1 first: self-contained and symmetric with #639. It is done for library
+protocols. Then extensions of a copied protocol to host classes, which
+`Datafiable` and `Navigable` in babashka need. Then the bb stub-tier upgrade
+as a separate babashka-side project sharing the Type table.
