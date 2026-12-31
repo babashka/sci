@@ -171,36 +171,36 @@
       (let [children (analyze-children-tail ctx children)
             node (case child-count#
           0 nil
-          1 (analyze ctx (nth children 0))
-          2 (let [a0# (analyze ctx (nth children 0))
-                  a1# (analyze ctx (nth children 1))]
+          1 (nth children 0)
+          2 (let [a0# (nth children 0)
+                  a1# (nth children 1)]
               (sci.impl.types/->Node
                (or (t/eval a0# ctx bindings)
                    (t/eval a1# ctx bindings))
                nil))
-          3 (let [a0# (analyze ctx (nth children 0))
-                  a1# (analyze ctx (nth children 1))
-                  a2# (analyze ctx (nth children 2))]
+          3 (let [a0# (nth children 0)
+                  a1# (nth children 1)
+                  a2# (nth children 2)]
               (sci.impl.types/->Node
                (or (t/eval a0# ctx bindings)
                    (t/eval a1# ctx bindings)
                    (t/eval a2# ctx bindings))
                nil))
-          4 (let [a0# (analyze ctx (nth children 0))
-                  a1# (analyze ctx (nth children 1))
-                  a2# (analyze ctx (nth children 2))
-                  a3# (analyze ctx (nth children 3))]
+          4 (let [a0# (nth children 0)
+                  a1# (nth children 1)
+                  a2# (nth children 2)
+                  a3# (nth children 3)]
               (sci.impl.types/->Node
                (or (t/eval a0# ctx bindings)
                    (t/eval a1# ctx bindings)
                    (t/eval a2# ctx bindings)
                    (t/eval a3# ctx bindings))
                nil))
-          5 (let [a0# (analyze ctx (nth children 0))
-                  a1# (analyze ctx (nth children 1))
-                  a2# (analyze ctx (nth children 2))
-                  a3# (analyze ctx (nth children 3))
-                  a4# (analyze ctx (nth children 4))]
+          5 (let [a0# (nth children 0)
+                  a1# (nth children 1)
+                  a2# (nth children 2)
+                  a3# (nth children 3)
+                  a4# (nth children 4)]
               (sci.impl.types/->Node
                (or (t/eval a0# ctx bindings)
                    (t/eval a1# ctx bindings)
@@ -227,36 +227,36 @@
       (let [children (analyze-children-tail ctx children)
             node (case child-count#
           0 true
-          1 (analyze ctx (nth children 0))
-          2 (let [a0# (analyze ctx (nth children 0))
-                  a1# (analyze ctx (nth children 1))]
+          1 (nth children 0)
+          2 (let [a0# (nth children 0)
+                  a1# (nth children 1)]
               (sci.impl.types/->Node
                (and (t/eval a0# ctx bindings)
                     (t/eval a1# ctx bindings))
                nil))
-          3 (let [a0# (analyze ctx (nth children 0))
-                  a1# (analyze ctx (nth children 1))
-                  a2# (analyze ctx (nth children 2))]
+          3 (let [a0# (nth children 0)
+                  a1# (nth children 1)
+                  a2# (nth children 2)]
               (sci.impl.types/->Node
                (and (t/eval a0# ctx bindings)
                     (t/eval a1# ctx bindings)
                     (t/eval a2# ctx bindings))
                nil))
-          4 (let [a0# (analyze ctx (nth children 0))
-                  a1# (analyze ctx (nth children 1))
-                  a2# (analyze ctx (nth children 2))
-                  a3# (analyze ctx (nth children 3))]
+          4 (let [a0# (nth children 0)
+                  a1# (nth children 1)
+                  a2# (nth children 2)
+                  a3# (nth children 3)]
               (sci.impl.types/->Node
                (and (t/eval a0# ctx bindings)
                     (t/eval a1# ctx bindings)
                     (t/eval a2# ctx bindings)
                     (t/eval a3# ctx bindings))
                nil))
-          5 (let [a0# (analyze ctx (nth children 0))
-                  a1# (analyze ctx (nth children 1))
-                  a2# (analyze ctx (nth children 2))
-                  a3# (analyze ctx (nth children 3))
-                  a4# (analyze ctx (nth children 4))]
+          5 (let [a0# (nth children 0)
+                  a1# (nth children 1)
+                  a2# (nth children 2)
+                  a3# (nth children 3)
+                  a4# (nth children 4)]
               (sci.impl.types/->Node
                (and (t/eval a0# ctx bindings)
                     (t/eval a1# ctx bindings)

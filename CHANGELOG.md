@@ -14,6 +14,7 @@ SCI is used in [babashka](https://github.com/babashka/babashka),
 
 ### Enhancements / fixes
 
+- Fix [scittle#151](https://github.com/babashka/scittle/issues/151): `or` and `and` return a quoted argument unevaluated in CLJS, such as `(or nil 'foo)`
 - Speed up entering a `loop` on the JVM and ClojureDart, 2x to 2.5x in babashka, and 1.1x to 1.2x on a `doseq` over 3 elements
 - Release the head of a lazy seq while a `loop` walks it on the JVM
 - Speed up calls with only locals and constants as arguments on the JVM, such as `(< i n)`, 1.05x to 1.14x on loops of such calls in babashka

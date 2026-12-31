@@ -85,7 +85,18 @@
     (is (= 1 (eval* 1 '(or false false *in*))))
     (is (= false (eval* false '(or false false *in*))))
     (is (= 3 (eval* false '(or false false *in* 3))))
-    (is (true? (eval* false '(or nil nil nil nil nil nil nil nil nil nil nil nil nil nil nil nil nil nil nil nil true)))))
+    (is (true? (eval* false '(or nil nil nil nil nil nil nil nil nil nil nil nil nil nil nil nil nil nil nil nil true))))
+    (testing "or and and return a quoted last argument unevaluated"
+      (doseq [n (range 7)
+              [op filler] '[[or nil] [and true]]
+              [expected bindings] '[[foo []]
+                                    [x [x 1]]
+                                    [(+ 1 2) []]
+                                    [[a b] []]]
+              :let [form (list 'let bindings
+                               (concat [op] (repeat n filler) [(list 'quote expected)]))]]
+        (testing (pr-str form)
+          (is (= expected (eval* form)))))))
   (testing "fn literals"
     (is (= 2 (eval* 1 "(#(+ 1 %) *in*)")))
     (is (= [1 2 3] (eval* 1 "(map #(+ 1 %) [0 1 2])")))
