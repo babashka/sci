@@ -150,6 +150,12 @@
             (hashCode [this]
               (types/type-call sci.impl.deftype/hashCode :sci.impl.deftype/hashCode type this))])
 
+  #?@(:cljd []
+      :clj [clojure.lang.IMeta
+            (meta [_]
+              (types/with-host-meta type nil))]
+      :cljs [])
+
   sci.impl.types/SciTypeInstance
   (-get-type [_]
     type)

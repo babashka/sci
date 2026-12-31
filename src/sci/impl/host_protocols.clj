@@ -95,6 +95,35 @@
     (let [protocol-ns (str (.ns protocol-var))]
       (into {} (map (fn [[k f]] [(symbol protocol-ns (name k)) f])) impls))))
 
+(defn- with-host-meta-keys
+  "Returns type-meta, the metadata of a SCI type, with the two maps that sci.impl.types/with-host-meta reads."
+  [type-meta]
+  (let [in-body (:sci.impl/inline-host-protocols type-meta)
+        host-metas (fn [in-body?]
+                     (not-empty
+                      (into {}
+                            (mapcat (fn [[protocol-var impls]]
+                                      (when (= in-body? (contains? in-body protocol-var))
+                                        (host-meta protocol-var impls))))
+                            (:sci.impl/host-impls type-meta))))]
+    (assoc type-meta
+           :sci.impl/host-meta-body (host-metas true)
+           :sci.impl/host-meta-extend (host-metas false))))
+
+(defn reify-meta
+  "Returns m with the implementations in methods, a map of symbol to fn, for the copied Clojure protocols in protocols that set :extend-via-metadata."
+  [protocols methods m]
+  (reduce (fn [m protocol]
+            (if-let [protocol-var (:sci.impl/host-protocol protocol)]
+              (merge m (host-meta protocol-var
+                                  (keep (fn [k]
+                                          (when-let [f (get methods (symbol (name k)))]
+                                            [k f]))
+                                        (keys (:sigs @protocol-var)))))
+              m))
+          m
+          protocols))
+
 (defn -implement!
   "Records impls, a map of method keyword to fn, as the implementation of protocol in the body of SCI type t."
   [t protocol impls]
@@ -102,7 +131,7 @@
     (alter-meta! t #(-> %
                         (update :sci.impl/inline-host-protocols (fnil conj #{}) protocol-var)
                         (update-in [:sci.impl/host-impls protocol-var] merge impls)
-                        (update :sci.impl/host-meta merge (host-meta protocol-var impls))))
+                        with-host-meta-keys))
     nil))
 
 (defn -extend!
@@ -120,7 +149,7 @@
               (str t " already directly implements protocol: " (:name protocol)))))
     (alter-meta! t #(-> %
                         (assoc-in [:sci.impl/host-impls protocol-var] (or impls {}))
-                        (update :sci.impl/host-meta merge (host-meta protocol-var impls))))
+                        with-host-meta-keys))
     nil))
 
 (defn satisfies?

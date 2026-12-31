@@ -243,6 +243,46 @@
     (is (= :extend (eval* "(defrecord T []) (extend-type T host/Shape (area [_] :extend))
                            (host/area (with-meta (->T) {'sci.host-protocols-test/area (fn [_] :meta)}))")))))
 
+(defn via-wrapper [x] (via x))
+
+(deftest host-call-via-metadata-test
+  (let [user-meta "{'sci.host-protocols-test/via (fn [_] :meta)}"]
+    (testing "a host method called directly on an instance of a type that implements the protocol"
+      (is (= :body (via (eval* "(defrecord T [] host/ViaMeta (via [_] :body)) (->T)"))))
+      (is (= :type (via (eval* "(deftype T [] host/ViaMeta (via [_] :type)) (->T)"))))
+      (is (= :reify (via (eval* "(reify host/ViaMeta (via [_] :reify))"))))
+      (is (= :extend (via (eval* "(defrecord T []) (extend-type T host/ViaMeta (via [_] :extend)) (->T)")))))
+    (testing "a host fn that calls the method"
+      (is (= :body (via-wrapper (eval* "(defrecord T [] host/ViaMeta (via [_] :body)) (->T)")))))
+    (testing "a record keeps the implementation after assoc and with-meta"
+      (is (= [:body :body :body :body]
+             (mapv via (eval* "(defrecord T [a] host/ViaMeta (via [_] :body))
+                               (let [t (->T 1)]
+                                 [(assoc t :a 2) (with-meta t {:k 1}) (with-meta t nil) (vary-meta t assoc :k 1)])")))))
+    (testing "an implementation in the body goes before metadata"
+      (is (= :body (via (eval* (str "(defrecord T [] host/ViaMeta (via [_] :body)) (with-meta (->T) " user-meta ")"))))))
+    (testing "metadata goes before extend-type"
+      (is (= :meta (via (eval* (str "(defrecord T []) (extend-type T host/ViaMeta (via [_] :extend))
+                                     (with-meta (->T) " user-meta ")"))))))
+    (testing "an instance uses an implementation added with extend-type after vary-meta"
+      (is (= :second (via (eval* "(defrecord T []) (extend-type T host/ViaMeta (via [_] :first))
+                                  (def t (vary-meta (->T) assoc :k 1))
+                                  (extend-type T host/ViaMeta (via [_] :second))
+                                  t")))))
+    (testing "an instance of a type without the protocol throws"
+      (is (thrown-with-msg? IllegalArgumentException #"No implementation of method: :via"
+                            (via (eval* "(defrecord T []) (->T)")))))
+    (testing "clojure.core/satisfies? returns false and sci/satisfies? returns true"
+      (let [x (eval* "(defrecord T [] host/ViaMeta (via [_] :body)) (->T)")]
+        (is (= [false true] [(satisfies? ViaMeta x) (sci/satisfies? ViaMeta x)]))))
+    (testing "the metadata of an instance holds the implementation"
+      (is (= '[#{sci.host-protocols-test/via} #{sci.host-protocols-test/via :k} nil]
+             (eval* "(defrecord T [] host/ViaMeta (via [_] :body))
+                     (defrecord U [])
+                     [(set (keys (meta (->T)))) (set (keys (meta (with-meta (->T) {:k 1})))) (meta (->U))]"))))
+    (testing "the host protocol stays unchanged"
+      (is (nil? (:impls ViaMeta))))))
+
 (deftest satisfies-test
   (is (= {:record true :type true :reify true :extended true :marker true
           :other-record false :other-type false :other-reify false

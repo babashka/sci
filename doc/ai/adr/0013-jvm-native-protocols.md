@@ -65,12 +65,28 @@ The code is in `sci.impl.host-protocols`. It differs from the sketch above:
   after the copy apply.
 - Host code reaches sci implementations through the value of the copied method
   var and tests an object with `sci.core/satisfies?`. A host method called
-  directly on a sci instance throws, as before the copy.
+  directly on a sci instance throws, as before the copy, unless the protocol
+  sets `:extend-via-metadata`.
+- If the protocol sets `:extend-via-metadata`, the method fn of Clojure looks
+  in `(meta x)` before it dispatches on the class. The metadata of a sci
+  instance therefore holds the implementations of its type for such protocols,
+  keyed by the qualified method symbol. Host code, including wrappers, aliases
+  and libraries copied with `copy-ns`, then calls the methods directly.
+  `clojure.core/satisfies?` returns false for these instances, as for every
+  metadata implementation in Clojure. kmet uses this on babashka, the JVM and
+  Jolt.
+- A record merges the implementations in when its metadata is read and removes
+  them again in `with-meta`, so `assoc`, `with-meta` and a later `extend-type`
+  keep working. A `deftype` instance implements `IMeta` only. A `reify` gets
+  the entries at construction, so `with-meta` without them drops the
+  implementations.
+- Scripts see these entries in `(meta x)`.
 - An implementation in the body of a type or `reify` goes first, then one in
   the metadata of the object if the protocol sets `:extend-via-metadata`, then
   one added with `extend`. Clojure uses the same order.
-- A host fn that calls the method itself, such as `(defn wrapper [x] (area x))`
-  or `(def alias-area area)`, throws for a sci instance after it is copied.
+- Without `:extend-via-metadata`, a host fn that calls the method itself, such
+  as `(defn wrapper [x] (area x))` or `(def alias-area area)`, throws for a sci
+  instance after it is copied.
   This applies to every such fn in a library copied with `copy-ns`. A var with
   `:protocol` metadata that is not a method var of that protocol is copied as
   a plain value.

@@ -173,12 +173,10 @@
 
      clojure.lang.IObj
      (meta [_]
-       (let [m (meta ext-map)]
-         (if-let [host-meta (:sci.impl/host-meta (meta type))]
-           (merge m host-meta)
-           m)))
+       (types/with-host-meta type (meta ext-map)))
      (withMeta [_ m]
-       (SciRecord. rec-name type basis-fields type-meta (with-meta ext-map m) 0 0))
+       (SciRecord. rec-name type basis-fields type-meta
+                   (with-meta ext-map (types/without-host-meta type m)) 0 0))
 
      clojure.lang.ILookup
      (valAt [_this k]

@@ -4,7 +4,8 @@
   (:refer-clojure :exclude [#?@(:cljd [] :default [reify])])
   (:require [sci.impl.utils :as utils]
             #?@(:cljd [[sci.impl.types :as t]]
-                :clj [[sci.ctx-store :as store]]
+                :clj [[sci.ctx-store :as store]
+                      [sci.impl.host-protocols :as host-protocols]]
                 :cljs [[sci.impl.deftype :as deftype]
                        [sci.impl.types :as t]])))
 
@@ -36,7 +37,7 @@
               (if-let [obj (factory {:interfaces (set interfaces)
                                      :methods methods
                                      :protocols (set protocols)})]
-                (with-meta obj form-meta)
+                (with-meta obj (host-protocols/reify-meta protocols methods form-meta))
                 (throw (ex-info (str "Unsupported interface in reify: " (first interfaces))
                                 {:interfaces interfaces})))
               (throw (ex-info (str "No reify factory for: " interfaces)

@@ -88,10 +88,14 @@
   On the JVM, when `sym` names a protocol or a protocol method, sci code can
   implement the protocol with `deftype`, `defrecord`, `reify` and, for types
   created in sci, `extend-type`, `extend-protocol` and `extend`.
-  The host protocol stays unchanged. Host code calls a method on a sci
-  instance with the value of the copied method var and tests one with
+  The host protocol stays unchanged. Host code tests a sci instance with
   `sci.core/satisfies?`.
-  A copied host fn that calls the method itself throws for a sci instance.
+  If the protocol sets `:extend-via-metadata`, the metadata of a sci instance
+  holds the implementations of its type, so host code calls the protocol
+  methods on it directly.
+  Without that option, host code calls a method on a sci instance with the
+  value of the copied method var, and a host fn that calls the method itself
+  throws for a sci instance.
 
   Options (ignored for protocols on ClojureScript):
 

@@ -341,6 +341,33 @@
 (defprotocol HasName ;; INamed was already taken by CLJS
   (getName [_]))
 
+#?(:cljd nil
+   :clj
+   (defn with-host-meta
+     "Returns m, the metadata of an instance of SCI type t, with the implementations of t for Clojure protocols that set :extend-via-metadata.
+  An implementation in the body of t goes before a key of m, and a key of m goes before an implementation added with extend."
+     [t m]
+     (let [type-meta (meta t)
+           in-body (:sci.impl/host-meta-body type-meta)
+           extended (:sci.impl/host-meta-extend type-meta)]
+       (if (or in-body extended)
+         (merge extended m in-body)
+         m))))
+
+#?(:cljd nil
+   :clj
+   (defn without-host-meta
+     "Returns m without the entries that with-host-meta adds for SCI type t."
+     [t m]
+     (let [type-meta (meta t)]
+       (reduce (fn [m host-meta]
+                 (reduce-kv (fn [m k f]
+                              (if (identical? f (get m k)) (dissoc m k) m))
+                            m host-meta))
+               m
+               [(:sci.impl/host-meta-body type-meta)
+                (:sci.impl/host-meta-extend type-meta)]))))
+
 ;; cljd has no IReference, reset-meta! only works on atoms there
 #?(:cljd
    (defprotocol IResetMeta
