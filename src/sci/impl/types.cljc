@@ -347,11 +347,13 @@
      "Returns m, the metadata of an instance of SCI type t, with the implementations of t for Clojure protocols that set :extend-via-metadata.
   An implementation in the body of t goes before a key of m, and a key of m goes before an implementation added with extend."
      [t m]
-     (let [type-meta (meta t)
-           in-body (:sci.impl/host-meta-body type-meta)
-           extended (:sci.impl/host-meta-extend type-meta)]
-       (if (or in-body extended)
-         (merge extended m in-body)
+     (let [type-meta (meta t)]
+       (if-let [host-meta (get type-meta :sci.impl/host-meta)]
+         (if (nil? m)
+           host-meta
+           (-> (into (or (get type-meta :sci.impl/host-meta-extend) {}) m)
+               (into (get type-meta :sci.impl/host-meta-body))
+               (with-meta (meta m))))
          m))))
 
 #?(:cljd nil
@@ -359,14 +361,11 @@
    (defn without-host-meta
      "Returns m without the entries that with-host-meta adds for SCI type t."
      [t m]
-     (let [type-meta (meta t)]
-       (reduce (fn [m host-meta]
-                 (reduce-kv (fn [m k f]
-                              (if (identical? f (get m k)) (dissoc m k) m))
-                            m host-meta))
-               m
-               [(:sci.impl/host-meta-body type-meta)
-                (:sci.impl/host-meta-extend type-meta)]))))
+     (if-let [host-meta (when m (get (meta t) :sci.impl/host-meta))]
+       (not-empty (reduce-kv (fn [acc k f]
+                               (if (identical? f (get host-meta k)) (dissoc acc k) acc))
+                             m m))
+       m)))
 
 ;; cljd has no IReference, reset-meta! only works on atoms there
 #?(:cljd

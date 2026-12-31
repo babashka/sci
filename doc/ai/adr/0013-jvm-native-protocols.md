@@ -69,18 +69,34 @@ The code is in `sci.impl.host-protocols`. It differs from the sketch above:
   sets `:extend-via-metadata`.
 - If the protocol sets `:extend-via-metadata`, the method fn of Clojure looks
   in `(meta x)` before it dispatches on the class. The metadata of a sci
-  instance therefore holds the implementations of its type for such protocols,
-  keyed by the qualified method symbol. Host code, including wrappers, aliases
-  and libraries copied with `copy-ns`, then calls the methods directly.
-  `clojure.core/satisfies?` returns false for these instances, as for every
-  metadata implementation in Clojure. kmet uses this on babashka, the JVM and
-  Jolt.
-- A record merges the implementations in when its metadata is read and removes
-  them again in `with-meta`, so `assoc`, `with-meta` and a later `extend-type`
-  keep working. A `deftype` instance implements `IMeta` only. A `reify` gets
-  the entries at construction, so `with-meta` without them drops the
-  implementations.
-- Scripts see these entries in `(meta x)`.
+  instance therefore holds an entry for each method of such a protocol that
+  its type implements, keyed by the qualified method symbol. Host code,
+  including wrappers, aliases and libraries copied with `copy-ns`, then calls
+  the methods directly. `clojure.core/satisfies?` returns false for these
+  instances, as for every metadata implementation in Clojure.
+- The value of an entry is one fn per method var, shared by all types. It
+  calls the implementation of the type or `reify` of its first argument. For
+  another object it calls the implementation of the class or throws. An entry
+  copied to another object with `(with-meta y (meta x))` therefore never runs
+  the implementation of `x`, and it uses the current implementation after a
+  later `extend-type`. An earlier version stored the implementation fn of the
+  type itself, which ran on the wrong object after such a copy.
+- A type that leaves out a method still gets an entry for it, so the call
+  throws and does not reach a host implementation on `Object`.
+- A record merges the entries in when its metadata is read and removes them
+  again in `with-meta`. The merged map of a type is computed when the type
+  implements or extends a protocol, so reading the metadata of a record
+  without metadata of its own allocates nothing. A `deftype` instance
+  implements `IMeta` only.
+- A `reify` gets the entries at construction. `with-meta` in sci adds them
+  again. `with-meta` called on a `reify` from host code replaces them, so the
+  implementations are lost or replaced there. `vary-meta` keeps them.
+- Scripts and host tools see these entries in `(meta x)`. An example is
+  `rewrite-clj.node/coerce`, which returns a metadata node for such an
+  instance.
+- A `deftype` with map interfaces in babashka reads its metadata from its own
+  `meta` method, so a direct host call on it throws. The value of the copied
+  method var works.
 - An implementation in the body of a type or `reify` goes first, then one in
   the metadata of the object if the protocol sets `:extend-via-metadata`, then
   one added with `extend`. Clojure uses the same order.

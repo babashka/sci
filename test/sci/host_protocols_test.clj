@@ -21,6 +21,10 @@
 
 (defprotocol ViaMeta :extend-via-metadata true (via [this]))
 
+(defprotocol ViaMetaObject :extend-via-metadata true (first-method [this]) (second-method [this]))
+(extend-protocol ViaMetaObject
+  Object (first-method [_] :object) (second-method [_] :object))
+
 (defprotocol MethodFirst (method-first [this]))
 
 (defprotocol Prior (prior [this]))
@@ -59,6 +63,9 @@
    'map-kind (sci/copy-var* #'map-kind host-ns)
    'ViaMeta (sci/copy-var* #'ViaMeta host-ns)
    'via (sci/copy-var* #'via host-ns)
+   'ViaMetaObject (sci/copy-var* #'ViaMetaObject host-ns)
+   'first-method (sci/copy-var* #'first-method host-ns)
+   'second-method (sci/copy-var* #'second-method host-ns)
    'Prior (sci/copy-var* #'Prior host-ns)
    'prior (sci/copy-var* #'prior host-ns)
    'Other (sci/copy-var* #'Other host-ns)
@@ -282,6 +289,38 @@
                      [(set (keys (meta (->T)))) (set (keys (meta (with-meta (->T) {:k 1})))) (meta (->U))]"))))
     (testing "the host protocol stays unchanged"
       (is (nil? (:impls ViaMeta))))))
+
+(deftest copied-metadata-test
+  (let [call (fn [s] (let [[x in-sci] (eval* (str "(defrecord T [] host/ViaMeta (via [_] :t))
+                                                    (defrecord U [])
+                                                    (let [x " s "]
+                                                      [x (try (host/via x) (catch Exception _ :throws))])"))]
+                       [(try (via x) (catch Exception _ :throws)) in-sci]))]
+    (testing "metadata copied to a record without the protocol throws"
+      (is (= [:throws :throws] (call "(with-meta (->U) (meta (->T)))"))))
+    (testing "metadata copied to a record with extend-type calls the implementation of that record"
+      (is (= [:u :u] (call "(do (extend-type U host/ViaMeta (via [_] :u)) (with-meta (->U) (meta (->T))))"))))
+    (testing "metadata copied to a vector throws"
+      (is (= [:throws :throws] (call "(with-meta [] (meta (->T)))"))))
+    (testing "metadata read before a second extend-type calls the second implementation"
+      (is (= [:second :second]
+             (call "(do (extend-type U host/ViaMeta (via [_] :first))
+                        (let [u (->U) m (meta u)]
+                          (extend-type U host/ViaMeta (via [_] :second))
+                          (with-meta u m)))"))))
+    (testing "a reify calls its own implementation after with-meta"
+      (is (= [:r :r] (call "(with-meta (reify host/ViaMeta (via [_] :r)) {})")))
+      (is (= [:r :r] (call "(with-meta (reify host/ViaMeta (via [_] :r)) {'sci.host-protocols-test/via (fn [_] :meta)})")))
+      (is (= [:r2 :r2] (call "(with-meta (reify host/ViaMeta (via [_] :r2)) (meta (reify host/ViaMeta (via [_] :r1))))"))))
+    (testing "a method left out of the body throws"
+      (let [x (eval* "(defrecord T [] host/ViaMetaObject (first-method [_] :t)) (->T)")]
+        (is (= :t (first-method x)))
+        (is (thrown-with-msg? IllegalArgumentException #"No implementation of method: :second-method"
+                              (second-method x)))))
+    (testing "a sorted map as metadata keeps its keys"
+      (is (= {:a 1} (dissoc (eval* "(defrecord T [] host/ViaMeta (via [_] :t))
+                                    (meta (with-meta (->T) (sorted-map :a 1)))")
+                            'sci.host-protocols-test/via))))))
 
 (deftest satisfies-test
   (is (= {:record true :type true :reify true :extended true :marker true

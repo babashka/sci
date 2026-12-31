@@ -50,6 +50,35 @@
                " of protocol: " protocol-var
                " found for class: " (types/type-impl x)))))
 
+(defn- calling
+  "Returns a fn that calls the fn that find-method returns for its first argument."
+  [find-method]
+  (fn
+    ([this] ((find-method this) this))
+    ([this a] ((find-method this) this a))
+    ([this a b] ((find-method this) this a b))
+    ([this a b c] ((find-method this) this a b c))
+    ([this a b c & args] (apply (find-method this) this a b c args))))
+
+(def ^:private meta-fns (atom {}))
+
+(defn- meta-fn
+  "Returns the fn that the metadata of a SCI instance holds for method-var, the var of a Clojure protocol method.
+  It calls the implementation of the SCI type or reify of its first argument.
+  For other objects it calls the implementation of the class."
+  [method-var]
+  (or (get @meta-fns method-var)
+      (let [protocol-var (:protocol (meta method-var))
+            method-sym (:name (meta method-var))
+            method-key (keyword method-sym)
+            f (calling (fn [x]
+                         (or (if-let [impls (sci-impls protocol-var x)]
+                               (or (get impls method-key) (get impls method-sym))
+                               (find-protocol-method @protocol-var method-key x))
+                             (no-impl protocol-var method-key x))))]
+        (get (swap! meta-fns #(if (contains? % method-var) % (assoc % method-var f)))
+             method-var))))
+
 (defn method-fn
   "Returns a fn that calls the implementation of a SCI type or reify for method-var, the var of a Clojure protocol method.
   An implementation in the body of a type or reify goes first, then one in the metadata of the object if the protocol sets :extend-via-metadata, then one added with extend.
@@ -58,22 +87,18 @@
   (let [protocol-var (:protocol (meta method-var))
         method-sym (:name (meta method-var))
         method-key (keyword method-sym)
-        meta-key (when (:extend-via-metadata @protocol-var)
-                   (symbol method-var))
-        find-method (fn [x]
-                      (if-let [impls (sci-impls protocol-var x)]
-                        (or (when (and meta-key (not (in-body? protocol-var x)))
-                              (get (meta x) meta-key))
-                            (get impls method-key)
-                            (get impls method-sym)
-                            (no-impl protocol-var method-key x))
-                        @method-var))]
-    (fn
-      ([this] ((find-method this) this))
-      ([this a] ((find-method this) this a))
-      ([this a b] ((find-method this) this a b))
-      ([this a b c] ((find-method this) this a b c))
-      ([this a b c & args] (apply (find-method this) this a b c args)))))
+        via-metadata (:extend-via-metadata @protocol-var)
+        meta-key (symbol method-var)
+        generated (when via-metadata (meta-fn method-var))]
+    (calling (fn [x]
+               (if-let [impls (sci-impls protocol-var x)]
+                 (or (when (and via-metadata (not (in-body? protocol-var x)))
+                       (let [f (get (meta x) meta-key)]
+                         (when-not (identical? f generated) f)))
+                     (get impls method-key)
+                     (get impls method-sym)
+                     (no-impl protocol-var method-key x))
+                 @method-var)))))
 
 (defn protocol-entry
   "Returns the map that represents the Clojure protocol in protocol-var in SCI.
@@ -89,40 +114,47 @@
   (contains? (:sci.impl/inline-host-protocols (meta t)) protocol-var))
 
 (defn- host-meta
-  "Returns impls keyed by the symbols that the Clojure protocol in protocol-var looks up in the metadata of an object, or nil if the protocol does not set :extend-via-metadata."
-  [^clojure.lang.Var protocol-var impls]
+  "Returns the metadata with which an object implements each method of the Clojure protocol in protocol-var, or nil if the protocol does not set :extend-via-metadata."
+  [protocol-var]
   (when (:extend-via-metadata @protocol-var)
-    (let [protocol-ns (str (.ns protocol-var))]
-      (into {} (map (fn [[k f]] [(symbol protocol-ns (name k)) f])) impls))))
+    (into {}
+          (map (fn [method-var] [(symbol method-var) (meta-fn method-var)]))
+          (keys (:method-builders @protocol-var)))))
 
 (defn- with-host-meta-keys
-  "Returns type-meta, the metadata of a SCI type, with the two maps that sci.impl.types/with-host-meta reads."
+  "Returns type-meta, the metadata of a SCI type, with the maps that sci.impl.types/with-host-meta reads."
   [type-meta]
   (let [in-body (:sci.impl/inline-host-protocols type-meta)
         host-metas (fn [in-body?]
                      (not-empty
                       (into {}
-                            (mapcat (fn [[protocol-var impls]]
-                                      (when (= in-body? (contains? in-body protocol-var))
-                                        (host-meta protocol-var impls))))
-                            (:sci.impl/host-impls type-meta))))]
+                            (comp (filter #(= in-body? (contains? in-body %)))
+                                  (mapcat host-meta))
+                            (keys (:sci.impl/host-impls type-meta)))))
+        body (host-metas true)
+        extended (host-metas false)]
     (assoc type-meta
-           :sci.impl/host-meta-body (host-metas true)
-           :sci.impl/host-meta-extend (host-metas false))))
+           :sci.impl/host-meta-body body
+           :sci.impl/host-meta-extend extended
+           :sci.impl/host-meta (not-empty (merge extended body)))))
 
 (defn reify-meta
-  "Returns m with the implementations in methods, a map of symbol to fn, for the copied Clojure protocols in protocols that set :extend-via-metadata."
-  [protocols methods m]
+  "Returns m with the metadata with which a reify implements the copied Clojure protocols in protocols that set :extend-via-metadata."
+  [protocols m]
   (reduce (fn [m protocol]
             (if-let [protocol-var (:sci.impl/host-protocol protocol)]
-              (merge m (host-meta protocol-var
-                                  (keep (fn [k]
-                                          (when-let [f (get methods (symbol (name k)))]
-                                            [k f]))
-                                        (keys (:sigs @protocol-var)))))
+              (merge m (host-meta protocol-var))
               m))
           m
           protocols))
+
+(defn with-meta*
+  "Returns obj with metadata m.
+  A reify keeps the metadata with which it implements Clojure protocols that set :extend-via-metadata."
+  [obj m]
+  (if (instance? ICustomType obj)
+    (with-meta obj (reify-meta (types/getProtocols obj) m))
+    (with-meta obj m)))
 
 (defn -implement!
   "Records impls, a map of method keyword to fn, as the implementation of protocol in the body of SCI type t."

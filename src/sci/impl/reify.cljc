@@ -37,7 +37,7 @@
               (if-let [obj (factory {:interfaces (set interfaces)
                                      :methods methods
                                      :protocols (set protocols)})]
-                (with-meta obj (host-protocols/reify-meta protocols methods form-meta))
+                (with-meta obj (host-protocols/reify-meta protocols form-meta))
                 (throw (ex-info (str "Unsupported interface in reify: " (first interfaces))
                                 {:interfaces interfaces})))
               (throw (ex-info (str "No reify factory for: " interfaces)
