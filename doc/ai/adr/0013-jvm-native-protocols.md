@@ -88,9 +88,11 @@ The code is in `sci.impl.host-protocols`. It differs from the sketch above:
   implements or extends a protocol, so reading the metadata of a record
   without metadata of its own allocates nothing. A `deftype` instance
   implements `IMeta` only.
-- A `reify` gets the entries at construction. `with-meta` in sci adds them
-  again. `with-meta` called on a `reify` from host code replaces them, so the
-  implementations are lost or replaced there. `vary-meta` keeps them.
+- A `reify` gets the entries at construction. For host code it is a metadata
+  implementation, so the Clojure rules for those apply: `with-meta` replaces
+  the entries and a direct host call then throws or calls the new entry.
+  `vary-meta` keeps them. The value of the copied method var calls the body
+  in both cases. A Clojure `reify` keeps its implementation after `with-meta`.
 - Scripts and host tools see these entries in `(meta x)`. An example is
   `rewrite-clj.node/coerce`, which returns a metadata node for such an
   instance.

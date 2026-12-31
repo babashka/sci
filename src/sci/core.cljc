@@ -93,7 +93,8 @@
   If the protocol sets `:extend-via-metadata`, the metadata of a sci instance
   holds an entry for each method that its type implements, so host code calls
   the protocol methods on it directly.
-  Host code that calls `with-meta` on a sci `reify` replaces these entries.
+  `with-meta` on a sci `reify` replaces these entries. Use `vary-meta` to keep
+  them.
   Host code calls a method on a type created through `:deftype-fn` with the
   value of the copied method var.
   Without that option, host code calls a method on a sci instance with the

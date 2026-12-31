@@ -148,14 +148,6 @@
           m
           protocols))
 
-(defn with-meta*
-  "Returns obj with metadata m.
-  A reify keeps the metadata with which it implements Clojure protocols that set :extend-via-metadata."
-  [obj m]
-  (if (instance? ICustomType obj)
-    (with-meta obj (reify-meta (types/getProtocols obj) m))
-    (with-meta obj m)))
-
 (defn -implement!
   "Records impls, a map of method keyword to fn, as the implementation of protocol in the body of SCI type t."
   [t protocol impls]

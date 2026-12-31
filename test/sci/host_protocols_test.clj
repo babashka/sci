@@ -308,10 +308,13 @@
                         (let [u (->U) m (meta u)]
                           (extend-type U host/ViaMeta (via [_] :second))
                           (with-meta u m)))"))))
-    (testing "a reify calls its own implementation after with-meta"
-      (is (= [:r :r] (call "(with-meta (reify host/ViaMeta (via [_] :r)) {})")))
-      (is (= [:r :r] (call "(with-meta (reify host/ViaMeta (via [_] :r)) {'sci.host-protocols-test/via (fn [_] :meta)})")))
+    (testing "a reify with the metadata of another reify calls its own implementation"
       (is (= [:r2 :r2] (call "(with-meta (reify host/ViaMeta (via [_] :r2)) (meta (reify host/ViaMeta (via [_] :r1))))"))))
+    (testing "a reify keeps its implementation after vary-meta"
+      (is (= [:r :r] (call "(vary-meta (reify host/ViaMeta (via [_] :r)) assoc :k 1)"))))
+    (testing "with-meta on a reify replaces the implementation for a host call"
+      (is (= [:throws :r] (call "(with-meta (reify host/ViaMeta (via [_] :r)) {})")))
+      (is (= [:meta :r] (call "(with-meta (reify host/ViaMeta (via [_] :r)) {'sci.host-protocols-test/via (fn [_] :meta)})"))))
     (testing "a method left out of the body throws"
       (let [x (eval* "(defrecord T [] host/ViaMetaObject (first-method [_] :t)) (->T)")]
         (is (= :t (first-method x)))
